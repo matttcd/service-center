@@ -5,7 +5,8 @@ import puppeteer from '../../server/node_modules/puppeteer/lib/puppeteer/puppete
 const base = process.env.VERIFY_URL || 'http://127.0.0.1:8181'
 assert.match(base, /^http:\/\/(localhost|127\.0\.0\.1):8181$/)
 assert.equal((await fetch(`${base}/api/health`).then(r => r.json())).verification, 'service-center-isolated-tests')
-const login = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({email:'admin@local.com',password:'Browser-updated-2026'}) }).then(r=>r.json())
+const adminProfile = (await fetch(`${base}/api/auth/profiles`).then(response => response.json())).profiles.find(profile => profile.role === 'admin')
+const login = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({profileId: adminProfile.id,password:'Browser-updated-2026'}) }).then(r=>r.json())
 assert.ok(login.token)
 const api=async(route,method='GET',body)=>{const r=await fetch(`${base}/api${route}`,{method,headers:{Authorization:`Bearer ${login.token}`,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});const data=await r.json();assert.ok(r.ok,`${route}: ${JSON.stringify(data)}`);return data}
 const profiles=(await api('/auth/profiles')).profiles
@@ -35,7 +36,7 @@ try{
  await nextTab('avisar')
  const searchTop=await page.$eval('.ws-search',node=>node.getBoundingClientRect().top)
  const searchHeight=await page.$eval('.ws-search',node=>node.getBoundingClientRect().height)
- assert.equal(searchHeight,84)
+ assert.equal(searchHeight,74)
  await page.type('.ws-search input','sin coincidencias regresión altura')
  await page.waitForFunction(()=>!document.querySelector('.ws-queue-row'))
  assert.equal(await page.$eval('.ws-search',node=>node.getBoundingClientRect().height),searchHeight,'La cola vacía conserva la altura del buscador')

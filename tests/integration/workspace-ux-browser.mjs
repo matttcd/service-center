@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
+import { randomUUID } from 'node:crypto'
 import puppeteer from '../../server/node_modules/puppeteer/lib/puppeteer/puppeteer.js'
 
 const base = process.env.VERIFY_URL || 'http://127.0.0.1:8181', ui = process.env.UI_URL || base
 assert.match(base, /^http:\/\/(localhost|127\.0\.0\.1):818[123]$/)
 assert.match(ui, /^http:\/\/(localhost|127\.0\.0\.1):(818[123]|517[67])$/)
 for (const url of new Set([base, ui])) assert.equal((await fetch(`${url}/api/health`).then(r => r.json())).verification, 'service-center-isolated-tests')
-const login = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'admin@local.com', password: 'Browser-updated-2026' }) }).then(r => r.json())
+const adminProfile = (await fetch(`${base}/api/auth/profiles`).then(response => response.json())).profiles.find(profile => profile.role === 'admin')
+const login = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ profileId: adminProfile.id, password: 'Browser-updated-2026' }) }).then(r => r.json())
 assert.ok(login.token)
 const api = async (route, method = 'GET', body, token = login.token) => {
   const response = await fetch(`${base}/api${route}`, { method, signal: AbortSignal.timeout(15000), headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
@@ -114,24 +116,31 @@ try {
   await page.$eval('.ws-sheet', node => { node.scrollTop = node.scrollHeight }); await page.evaluate(() => window.scrollTo(0, 100))
   await transition('Iniciar revisión'); await page.waitForSelector('#queue-mine[aria-selected=true]'); await footer('Registrar diagnóstico')
   await page.waitForFunction(() => window.scrollY === 0 && document.querySelector('.ws-sheet').scrollTop === 0)
-  await click(page, 'Registrar diagnóstico', '.ws-footer'); await page.waitForSelector('.ws-work-editor textarea'); await page.type('.ws-work-editor textarea', 'Cambiar conector'); await click(page, 'Guardar', '.ws-work-editor'); await footer('Enviar a recepción')
+  await click(page, 'Registrar diagnóstico', '.ws-footer'); await page.waitForSelector('.ws-work-editor textarea')
+  await page.click('.ws-work-editor button[aria-label="Elegir otro arreglo"]')
+  await page.waitForSelector('input[placeholder="Buscar arreglo..."]')
+  await page.type('input[placeholder="Buscar arreglo..."]', 'Pin de carga')
+  await click(page, 'Pin de carga', '[role=dialog] .max-h-64')
+  await page.waitForFunction(() => document.querySelectorAll('[role=dialog]').length === 1)
+  await page.type('.ws-work-editor textarea', 'Cambiar conector'); await click(page, 'Guardar', '.ws-work-editor'); await footer('Enviar a recepción')
 
   await page.$eval('.ws-tools > button', node => node.click()); await page.waitForSelector('.sc-notes-modal')
   stage = 'Notas de altura estable'
   const height = await page.$eval('.sc-notes-modal', node => node.getBoundingClientRect().height)
+  const priorNotes = (await api(`/orders/${order.id}`)).order.notesLog.length
   for (const text of ['Primer mensaje', 'Segundo mensaje\nCon otra línea']) {
     await page.type('.sc-note-compose textarea', text); await click(page, 'Guardar nota', '.sc-note-compose')
     await page.waitForFunction(() => document.querySelector('.sc-notes')?.getAttribute('aria-busy') === 'false' && document.querySelector('.sc-note-compose textarea')?.value === '')
     assert.equal(await page.$eval('.sc-notes-modal', node => node.getBoundingClientRect().height), height)
   }
   for (let i = 0; i < 10; i++) await api(`/orders/${order.id}`, 'PUT', { note: `Mensaje adicional ${i}` }, techLogin.token)
-  await page.waitForFunction(() => document.querySelectorAll('[data-note-id]').length === 12)
+  await page.waitForFunction(count => document.querySelectorAll('[data-note-id]').length === count, {}, priorNotes + 12)
   assert.ok(await page.$eval('.sc-note-history', node => node.scrollHeight > node.clientHeight))
-  assert.ok((await page.$$('.sc-note-author')).length < 12, 'Autor y hora compartidos por grupo')
+  assert.ok((await page.$$('.sc-note-author')).length < priorNotes + 12, 'Autor y hora compartidos por grupo')
   assert.equal(await page.$eval('.sc-notes-modal', node => node.getBoundingClientRect().height), height)
   await page.$eval('.sc-note-history', node => { node.scrollTop = 0; node.dispatchEvent(new Event('scroll', { bubbles: true })) })
   await api(`/orders/${order.id}`, 'PUT', { note: 'Mensaje recibido mientras leo el historial' }, techLogin.token)
-  await page.waitForFunction(() => document.querySelectorAll('[data-note-id]').length === 13)
+  await page.waitForFunction(count => document.querySelectorAll('[data-note-id]').length === count, {}, priorNotes + 13)
   assert.equal(await page.$eval('.sc-note-history', node => node.scrollTop), 0)
   for (const dark of [false, true]) {
     await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), dark)
@@ -140,7 +149,11 @@ try {
   await page.keyboard.press('Escape'); await transition('Enviar a recepción'); await page.waitForSelector('.ws-sheet', { hidden: true })
   await api(`/orders/${order.id}`, 'PUT', { price: 45000 }); await api(`/orders/${order.id}/notified`, 'POST', { notified: true }); await api(`/orders/${order.id}/confirm`, 'POST', { confirmed: true })
   await open(); await footer('Iniciar reparación'); await transition('Iniciar reparación'); await footer('Finalizar reparación')
-  await transition('Esperar repuestos', '.ws-work'); await page.waitForSelector('.ws-sheet', { hidden: true }); await open(); await footer('Retomar reparación'); await transition('Retomar reparación'); await footer('Finalizar reparación')
+  await click(page, 'Necesito repuestos', '.ws-work'); await page.waitForSelector('[role=dialog] [aria-label="Repuestos necesarios"]'); if (!await page.$('[aria-label="Repuestos necesarios"] [aria-pressed=true]')) await click(page, 'Batería'); await click(page, 'Solicitar repuestos'); await page.waitForSelector('[role=dialog]', { hidden: true }); await page.waitForSelector('.ws-sheet', { hidden: true }); await open()
+  assert.equal(await page.$eval('.ws-footer .primary', node => node.disabled), true)
+  const pendingOrder = (await api(`/orders/${order.id}`)).order
+  for (const part of pendingOrder.sparePartsLog.filter(part => !part.archived && part.handedQty < part.quantity)) await api(`/orders/${order.id}/parts/${part.id}/movements`, 'POST', { id: randomUUID(), kind: 'entrega', quantity: part.quantity - part.handedQty, recipientId: pendingOrder.assignedTo })
+  await footer('Retomar reparación'); await transition('Retomar reparación'); await footer('Finalizar reparación')
   await click(page, 'Finalizar reparación', '.ws-footer'); await click(page, 'Cancelar', '[role=dialog]'); await page.waitForSelector('[role=dialog]', { hidden: true })
   assert.equal((await api(`/orders/${order.id}`)).order.status, 'en_reparacion')
   failStatus = true

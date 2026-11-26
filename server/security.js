@@ -25,7 +25,6 @@ export function publicUser(u) {
   return {
     id: u.id,
     name: u.name,
-    email: u.email,
     role: u.role,
     active: u.active,
   }

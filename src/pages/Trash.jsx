@@ -1,7 +1,7 @@
 import { formatDni } from '../utils/helpers.js'
 import { useNotify } from '../context/notifications.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { RotateCcw, Trash2, Loader2, ClipboardList, Users } from 'lucide-react'
+import { RotateCcw, Trash2, ClipboardList, Users } from 'lucide-react'
 import { api } from '../utils/api.js'
 import { useData } from '../context/DataContext.jsx'
 import { formatDateTime } from '../utils/helpers.js'
@@ -9,6 +9,7 @@ import Card from '../components/Card.jsx'
 import PageHeading from '../components/PageHeading.jsx'
 import Tabs from '../components/Tabs.jsx'
 import ConfirmModal from '../components/ConfirmModal.jsx'
+import LoadingSpinner from '../components/LoadingSpinner.jsx'
 
 export default function Trash() {
   const { refresh, ordersRevision } = useData()
@@ -56,7 +57,7 @@ export default function Trash() {
     <div className="sc-tabbed-section">
     <Tabs id="trash" label="Tipo de elemento" panelId="trash-panel" value={tab} onChange={(key) => { setTab(key); setPage(1); setNotice('') }} items={[{ key: 'orders', label: 'Órdenes', Icon: ClipboardList, count: data.orderCount }, { key: 'customers', label: 'Clientes', Icon: Users, count: data.customerCount }]} />
     <Card role="tabpanel" id="trash-panel" aria-labelledby={`trash-${tab}`}>
-      {loading ? <p className="flex items-center gap-2 p-6 text-sm text-slate-500"><Loader2 size={16} className="animate-spin" />Cargando papelera…</p> : data[tab].length === 0 ? <div className="flex flex-col items-center gap-2 p-10 text-center text-slate-500"><Trash2 size={24} /><p>No hay {tab === 'orders' ? 'órdenes' : 'clientes'} en la papelera.</p></div> : <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+      {loading ? <LoadingSpinner label="Cargando papelera…" /> : data[tab].length === 0 ? <div className="flex flex-col items-center gap-2 p-10 text-center text-slate-500"><Trash2 size={24} /><p>No hay {tab === 'orders' ? 'órdenes' : 'clientes'} en la papelera.</p></div> : <ul className="divide-y divide-slate-200 dark:divide-slate-800">
         {data[tab].map((entry) => <li key={entry.id} className="flex flex-col justify-between gap-3 px-5 py-4 sm:flex-row sm:items-center">
           <div className="min-w-0"><p className="font-semibold text-slate-900 dark:text-white">{tab === 'orders' ? `${entry.orderNumber} · ${entry.brand} ${entry.model}` : entry.fullName}</p><p className="text-sm text-slate-500 dark:text-slate-400">{tab === 'orders' ? entry.customer.fullName : `DNI ${formatDni(entry.dni) || 'sin registrar'}`}</p><p className="mt-1 text-xs text-slate-500">Eliminado {formatDateTime(entry.deletedAt)}</p></div>
           <button disabled={busy} onClick={() => setTarget(entry)} className="inline-flex w-fit shrink-0 items-center gap-2 rounded-lg border border-primary-300 px-3 py-2 text-sm font-semibold text-primary-700 disabled:opacity-50 dark:border-primary-700 dark:text-primary-300"><RotateCcw size={15} />Restaurar</button>

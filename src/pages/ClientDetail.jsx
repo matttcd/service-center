@@ -7,13 +7,14 @@ import { formatDni } from '../utils/helpers.js'
 import { useNotify } from '../context/notifications.js'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Pencil, Trash2, Mail, Phone, MapPin, AlertTriangle, ClipboardList } from 'lucide-react'
+import { ArrowLeft, Pencil, Trash2, Phone, MapPin, IdCard, AlertTriangle, ClipboardList } from 'lucide-react'
 import { useData } from '../context/DataContext.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import Card from '../components/Card.jsx'
 import Badge from '../components/Badge.jsx'
 import Modal from '../components/Modal.jsx'
 import CustomerForm from '../components/CustomerForm.jsx'
+import LoadingSpinner from '../components/LoadingSpinner.jsx'
 import { formatDate, ORDER_STATUS_LABEL, orderStatusTone } from '../utils/helpers.js'
 
 export default function ClientDetail() {
@@ -103,19 +104,18 @@ export default function ClientDetail() {
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-lg font-bold text-slate-900 dark:text-white">{customer.fullName}</h1>
-                <Badge tone="slate">DNI {formatDni(customer.dni) || '—'}</Badge>
               </div>
               <p className="mt-0.5 text-sm text-slate-400">
                 Cliente desde {formatDate(customer.createdAt)}
               </p>
               <div className="mt-3 flex flex-col gap-2 text-sm text-slate-600 dark:text-slate-300">
                 <p className="flex items-center gap-2">
+                  <IdCard size={15} className="text-slate-400" />
+                  DNI: {formatDni(customer.dni) || '—'}
+                </p>
+                <p className="flex items-center gap-2">
                   <Phone size={15} className="text-slate-400" />
                   {[customer.phone, customer.phone2, customer.phone3].filter(Boolean).join(' · ') || 'Sin teléfono'}
-                </p>
-                <p className="flex items-center gap-2 truncate">
-                  <Mail size={15} className="text-slate-400" />
-                  {customer.email || 'Sin email'}
                 </p>
                 <p className="flex items-center gap-2">
                   <MapPin size={15} className="text-slate-400" />
@@ -155,7 +155,7 @@ export default function ClientDetail() {
         </h2>
 
         {historyError && <div role="alert" className="ws-conflict"><p>{historyError}</p><button className="ws-button" onClick={historyResult.retry}>Reintentar</button></div>}
-        {!historyResult.data ? <p className="py-6 text-sm text-slate-500">{historyLoading ? 'Cargando historial…' : 'Historial no disponible'}</p> : customerOrders.length === 0 ? (
+        {!historyResult.data ? historyLoading ? <LoadingSpinner inline label="Cargando historial…" /> : <p className="py-6 text-sm text-slate-500">Historial no disponible</p> : customerOrders.length === 0 ? (
           <Card>
             <p className="px-5 py-10 text-center text-sm text-slate-400">
               Este cliente todavía no tiene órdenes de servicio.

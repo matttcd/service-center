@@ -25,7 +25,7 @@ export function createSystemState(now = Date.now()) {
     { ...structuredClone(orders[1]), id: 'demo-OS1048', number: 'OS1048', customer: 'Lucía Torres', model: 'iPhone SE', isSimpleService: true, work: 'Limpieza de conector', price: 8000, history: [{ text: 'Servicio simple recibido', by: 'Sofía · Recepción', at: now }] },
     { ...structuredClone(orders[7]), id: 'demo-OS1010', number: 'OS1010', customer: 'Gabriel Paz', status: 'entregado', notified: true, deliveredAt: now - 86400000, history: [{ text: 'Equipo entregado', by: 'Sofía · Recepción', at: now - 86400000 }] },
   )
-  const customers = [...new Set(orders.map((o) => o.customer))].map((name, i) => ({ id: `client-${i}`, name, dni: String(30000100 + i), phone: orders.find((o) => o.customer === name).phone, phone2: i === 3 ? '11 5555-0203' : '', phone3: i === 3 ? '11 5555-0303' : '', email: i === 3 ? 'marcos.vega@example.invalid' : '', address: `Calle de Ejemplo ${120 + i}` }))
+  const customers = [...new Set(orders.map((o) => o.customer))].map((name, i) => ({ id: `client-${i}`, name, dni: String(30000100 + i), phone: orders.find((o) => o.customer === name).phone, phone2: i === 3 ? '11 5555-0203' : '', phone3: i === 3 ? '11 5555-0303' : '', address: `Calle de Ejemplo ${120 + i}` }))
   for (const o of orders) o.customerId = customers.find((c) => c.name === o.customer).id
   return {
     orders, customers,
@@ -60,7 +60,7 @@ export function applySystemAction(state, action, payload, role, now = Date.now()
     next.orders[index] = applyDemoAction(next.orders[index], payload.action, payload.data, role, now)
   } else if (action === 'customer') {
     require(counter, 'Solo Recepción o Administración pueden editar clientes.')
-    const customer = { ...next.customers.find((c) => c.id === payload.id), id: payload.id || `client-${now}`, name: requiredText(payload.name, 'el nombre'), phone: requiredText(payload.phone, 'el teléfono'), email: String(payload.email || '').trim(), address: String(payload.address || '').trim() }
+    const customer = { ...next.customers.find((c) => c.id === payload.id), id: payload.id || `client-${now}`, name: requiredText(payload.name, 'el nombre'), phone: requiredText(payload.phone, 'el teléfono'), address: String(payload.address || '').trim() }
     if (payload.id) {
       const index = next.customers.findIndex((c) => c.id === payload.id && !c.deletedAt)
       require(index >= 0, 'Cliente no encontrado.')
@@ -72,7 +72,7 @@ export function applySystemAction(state, action, payload, role, now = Date.now()
     require(counter, 'Solo Recepción o Administración pueden ingresar equipos.')
     let customer = next.customers.find((c) => c.id === payload.customerId && !c.deletedAt)
     if (!customer) {
-      customer = { id: `client-${now}`, name: requiredText(payload.customer, 'el cliente'), phone: requiredText(payload.phone, 'el teléfono'), dni: String(payload.dni || '').trim(), email: '', address: String(payload.address || '').trim() }
+      customer = { id: `client-${now}`, name: requiredText(payload.customer, 'el cliente'), phone: requiredText(payload.phone, 'el teléfono'), dni: String(payload.dni || '').trim(), address: String(payload.address || '').trim() }
       next.customers.push(customer)
     }
     const repair = payload.entry === 'repair' || payload.isSimpleService

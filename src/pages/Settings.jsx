@@ -26,12 +26,16 @@ import {
   Trash2,
   HelpCircle,
   Printer,
+  FolderOpen,
 } from 'lucide-react'
 import PrinterSettings from '../components/PrinterSettings.jsx'
+import MoneyInput from '../components/MoneyInput.jsx'
+import BackupSettings from '../components/BackupSettings.jsx'
 import { useData } from '../context/DataContext.jsx'
 import Card from '../components/Card.jsx'
 import { formatMoney, parseBulkModels, termsTextToClauses } from '../utils/helpers.js'
 import { cleanTerm, MAX_TERMS_CHARS, termsLength } from '../../shared/terms.js'
+import { repairKey } from '../../shared/intake.js'
 import { api } from '../utils/api.js'
 
 const SAMPLE_MODELS = `Samsung, Galaxy A15 5G
@@ -120,12 +124,10 @@ function GeneralSection({ config, saveConfig }) {
           </label>
           <div className="relative max-w-sm">
             <span className="absolute left-3.5 top-2.5 text-sm font-bold text-slate-400">$</span>
-            <input
-              type="number"
-              min="0"
-              step="0.01"
+            <MoneyInput
+              aria-label="Monto de revisión"
               value={revisionFee}
-              onChange={(e) => setRevisionFee(e.target.value)}
+              onChange={setRevisionFee}
               placeholder="5000"
               className={`${inputCls} pl-8 font-mono text-base font-semibold`}
             />
@@ -201,13 +203,14 @@ function OptionsSection({ catalogLists, saveCatalogLists }) {
     { key: 'accessories', label: 'Accesorios', icon: Package, items: catalogLists.accessories || [], desc: 'Accesorios que acompañan al equipo (funda, cargador, tarjeta SIM, etc.).' },
     { key: 'conditions', label: 'Estados de ingreso', icon: MonitorSmartphone, items: catalogLists.conditions || [], desc: 'Condiciones físicas o funcionales de recepción (pantalla rota, mojado, etc.).' },
     { key: 'fixes', label: 'Arreglos frecuentes', icon: Wrench, items: catalogLists.fixes || [], desc: 'Reparaciones comunes para autocompletar el diagnóstico o presupuesto.' },
+    { key: 'parts', label: 'Tipos de repuestos', icon: Package, items: catalogLists.parts || [], desc: 'Piezas físicas para solicitar al pausar una reparación.' },
   ]
 
   const activeSub = SUB_TABS.find((s) => s.key === subTab)
   const list = activeSub.items
 
   const normalizedDraft = draft.trim()
-  const isDuplicate = normalizedDraft && list.some((x) => x.toLowerCase() === normalizedDraft.toLowerCase())
+  const isDuplicate = normalizedDraft && list.some((x) => subTab === 'fixes' ? repairKey(x) === repairKey(normalizedDraft) : x.toLowerCase() === normalizedDraft.toLowerCase())
 
   const addItem = async () => {
     if (!normalizedDraft || isDuplicate || saving) return
@@ -777,6 +780,7 @@ const SETTINGS_TABS = [
   { key: 'cuenta', label: 'Mi cuenta', Icon: UserRound },
   { key: 'general', label: 'General', Icon: Sliders },
   { key: 'impresoras', label: 'Impresoras', Icon: Printer },
+  { key: 'backups', label: 'Copias de seguridad', Icon: FolderOpen },
   { key: 'opciones', label: 'Opciones de orden', Icon: Tags },
   { key: 'catalogo', label: 'Importar catálogo', Icon: Upload },
   { key: 'terminos', label: 'Términos legales', Icon: FileText },
@@ -814,6 +818,7 @@ export default function Settings() {
           {activeTab === 'opciones' && <OptionsSection catalogLists={catalogLists} saveCatalogLists={saveCatalogLists} />}
           {activeTab === 'catalogo' && <CatalogSection />}
           {activeTab === 'impresoras' && <PrinterSettings />}
+          {activeTab === 'backups' && <BackupSettings />}
           {activeTab === 'terminos' && <TermsSection catalogLists={catalogLists} saveCatalogLists={saveCatalogLists} />}
           {activeTab === 'externos' && <TechniciansSection catalogLists={catalogLists} saveCatalogLists={saveCatalogLists} />}
         </Card>

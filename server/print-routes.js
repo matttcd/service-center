@@ -1,8 +1,7 @@
 import { prisma } from './db.js'
 import { getPrintConfig, validatePrintConfig, listPrinters, printPdf, printRawLabel, printTransport } from './printing.js'
 import { htmlToPdf } from './pdf/puppeteerPdf.js'
-import { buildLabelHtml } from './pdf/labelTemplate.js'
-import { businessDate } from '../shared/dates.js'
+import { buildLabelHtml, labelDate, labelWork } from './pdf/labelTemplate.js'
 
 export async function labelPdf(order, customer, config) {
   return htmlToPdf(buildLabelHtml(order, customer, config), { width: config.labelWidthMm, height: config.labelHeightMm })
@@ -10,7 +9,7 @@ export async function labelPdf(order, customer, config) {
 
 export async function sendLabel(order, customer, config) {
   if (config.labelFormat === 'pdf') return printPdf(await labelPdf(order, customer, config), config.labelPrinter, { label: true })
-  return printRawLabel({ orderNumber: order.orderNumber, model: `${order.brand} ${order.model}`.trim(), customerName: customer?.fullName || '', date: businessDate(order.createdAt) }, config.labelPrinter)
+  return printRawLabel({ orderNumber: order.orderNumber, model: `${order.brand} ${order.model}`.trim(), customerName: customer?.fullName || '', date: labelDate(order.createdAt), work: labelWork(order) }, config.labelPrinter)
 }
 
 export function registerPrintRoutes(app, { auth, adminOnly, receptionOnly, commit }) {

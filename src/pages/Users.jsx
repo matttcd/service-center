@@ -3,7 +3,7 @@
 // ============================================
 import { useNotify } from '../context/notifications.js'
 import { useEffect, useState, useCallback, useRef } from 'react'
-import { UserPlus, ShieldCheck, Shield, Wrench, History } from 'lucide-react'
+import { UserPlus, ShieldCheck, Shield, Wrench, History, Pencil } from 'lucide-react'
 import { useData } from '../context/DataContext.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { api } from '../utils/api.js'
@@ -12,6 +12,7 @@ import PageHeading from '../components/PageHeading.jsx'
 import Badge from '../components/Badge.jsx'
 import UserForm from '../components/UserForm.jsx'
 import Modal from '../components/Modal.jsx'
+import LoadingSpinner from '../components/LoadingSpinner.jsx'
 
 // Etiquetas legibles para la auditoría.
 const actionLabel = {
@@ -37,9 +38,10 @@ const actionTone = (action) => {
 }
 
 export default function Users() {
-  const { users, addUser, toggleUserActive } = useData()
+  const { users, addUser, updateUser, toggleUserActive } = useData()
   const { currentUser } = useAuth()
   const [formOpen, setFormOpen] = useState(false)
+  const [editing, setEditing] = useState(null)
   const [logs, setLogs] = useState([])
   const [logTotal, setLogTotal] = useState(null)
   const [logLoading, setLogLoading] = useState(true)
@@ -49,6 +51,7 @@ export default function Users() {
   const [logPages, setLogPages] = useState(1)
   const [confirmToggle, setConfirmToggle] = useState(null)
   const setAlertModal = useNotify('error')
+  const notify = useNotify('success')
 
   // Carga el historial de auditoría paginado (solo admin llega a esta página).
   const loadLogs = useCallback(async (page) => {
@@ -77,13 +80,18 @@ export default function Users() {
     return () => { logRequest.current++ }
   }, [logPage, loadLogs])
 
-  const handleCreate = (form) => addUser(form)
+  const handleCreate = async (form) => {
+    const result = editing ? await updateUser(editing.id, form) : await addUser(form)
+    if (result?.reauthenticate) { notify('Contraseña actualizada. Ingresá nuevamente con la nueva contraseña.'); return result }
+    if (!result?.error) loadLogs(logPage)
+    return result
+  }
 
   return (
     <div className="space-y-6">
       <PageHeading title="Usuarios" description="Gestioná los accesos al sistema">
         <button
-          onClick={() => setFormOpen(true)}
+          onClick={() => { setEditing(null); setFormOpen(true) }}
           className="inline-flex items-center gap-2 self-start rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-primary-700"
         >
           <UserPlus size={16} />
@@ -151,6 +159,7 @@ export default function Users() {
                       <Badge tone={u.active ? 'green' : 'red'}>{u.active ? 'Activo' : 'Desactivado'}</Badge>
                     </td>
                     <td className="px-4 py-3 text-right">
+                      <button type="button" onClick={() => { setEditing(u); setFormOpen(true) }} aria-label={`Editar perfil de ${u.name}`} className="ws-button mr-2"><Pencil size={14} />Editar</button>
                       {isSelf ? (
                         <span className="text-xs text-slate-400">No se puede desactivar</span>
                       ) : (
@@ -174,7 +183,7 @@ export default function Users() {
         </div>
       </Card>
 
-      <UserForm open={formOpen} onClose={() => setFormOpen(false)} onSubmit={handleCreate} />
+      <UserForm open={formOpen} user={editing} onClose={() => setFormOpen(false)} onSubmit={handleCreate} />
 
       {/* Confirmación activar/desactivar usuario */}
       <Modal
@@ -231,10 +240,10 @@ export default function Users() {
         <div className="flex items-center gap-2 border-b border-slate-200 px-5 py-4 dark:border-slate-800">
           <History size={18} className="text-slate-400" />
           <h2 className="font-semibold text-slate-900 dark:text-white">Historial de auditoría</h2>
-          <span className="ml-auto text-xs text-slate-400">{logTotal == null ? logLoading ? 'Cargando…' : 'No disponible' : `${logTotal} registro(s)`}</span>
+          <span className="ml-auto text-xs text-slate-400">{logTotal == null ? logLoading ? '' : 'No disponible' : `${logTotal} registro(s)`}</span>
         </div>
         {logError && <div role="alert" className="p-4"><p>{logError}</p><button className="ws-button" onClick={() => loadLogs(logPage)}>Reintentar</button></div>}
-        {logLoading && logTotal == null ? <p role="status" className="p-5">Cargando historial…</p> : logTotal == null ? null : logs.length === 0 ? (
+        {logLoading && logTotal == null ? <LoadingSpinner inline label="Cargando historial…" /> : logTotal == null ? null : logs.length === 0 ? (
           <p className="px-5 py-6 text-center text-sm text-slate-400">Sin registros todavía.</p>
         ) : (
           <>

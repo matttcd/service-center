@@ -1,3 +1,12 @@
+import { budgetVersion } from '../shared/order-workspace.js'
+
+export function quoteVersionError(order, expected = {}) {
+  const current = budgetVersion(order)
+  if (!expected || typeof expected !== 'object' || Array.isArray(expected) || Object.keys(expected).some(key => !Object.hasOwn(current, key))) return { status: 400, error: 'Versión del presupuesto inválida.' }
+  if (Object.entries(expected).some(([key, value]) => current[key] !== value)) return { status: 409, error: 'El presupuesto cambió. Revisá el trabajo e importe antes de continuar.' }
+  return null
+}
+
 export function money(value, label = 'El importe') {
   const amount = Number(value ?? 0)
   if (!Number.isFinite(amount) || amount < 0 || amount > 1e12) {

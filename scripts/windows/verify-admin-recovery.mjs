@@ -5,6 +5,8 @@ import { spawnSync } from 'node:child_process'
 
 export async function verifyAdminRecovery({ payload, env, settings, envFile, restartServer }) {
   const base = 'http://127.0.0.1:8181'
+  const { profiles } = await fetch(base + '/api/auth/profiles').then((response) => response.json())
+  const profileId = profiles.find((profile) => profile.role === 'admin').id
   const password = 'Recuperación-local-Ñ-2026'
   const cli = (mode, input, status = 0) => {
     const result = spawnSync(path.join(payload, 'runtime/node/node.exe'), [path.join(payload, 'server/admin-recovery-cli.js'), mode], {
@@ -17,9 +19,9 @@ export async function verifyAdminRecovery({ payload, env, settings, envFile, res
     assert.equal('token' in value, false)
     return value
   }
-  const encoded = (value) => JSON.stringify({ passwordBase64: Buffer.from(value).toString('base64') })
+  const encoded = (value) => JSON.stringify({ profileId, passwordBase64: Buffer.from(value).toString('base64') })
   const login = (value) => fetch(base + '/api/auth/login', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'admin@local.com', password: value }),
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ profileId, password: value }),
   })
   const old = await login('Verification-admin-2026').then((response) => response.json())
   assert.ok(old.token)

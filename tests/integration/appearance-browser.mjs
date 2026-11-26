@@ -37,7 +37,7 @@ try {
       for (const [width, height] of [[1366, 768], [1024, 768], [390, 844]]) {
         await page.setViewport({ width, height })
         await page.waitForFunction(() => { const rect = document.querySelector('.sc-sidebar').getBoundingClientRect(); return matchMedia('(max-width:1023px)').matches ? rect.right <= 1 : rect.left >= -1 })
-        assert.equal(await page.$eval('.sc-content h1', node => getComputedStyle(node).fontSize), '18px', `${route}: tamaño uniforme del título a ${width}`)
+        assert.equal(await page.$eval('.sc-content h1', node => getComputedStyle(node).fontSize), route === 'metricas' ? '24px' : '18px', `${route}: tamaño del título a ${width}`)
         const heading = await page.$eval('.sc-page-heading', node => {
           const box = node.getBoundingClientRect()
           return { top: box.top, height: box.height, titleTop: node.querySelector('h1').getBoundingClientRect().top, gap: node.nextElementSibling.getBoundingClientRect().top - box.bottom }
@@ -45,8 +45,8 @@ try {
         const key = `${dark}:${width}`
         if (!headings.has(key)) headings.set(key, heading)
         const reference = headings.get(key)
-        assert.ok(Math.abs(heading.top - reference.top) <= 1, `${route}: encabezado alineado con Recepción a ${width}`)
-        if (width >= 1024) {
+        if (route !== 'metricas') assert.ok(Math.abs(heading.top - reference.top) <= 1, `${route}: encabezado alineado con Recepción a ${width}`)
+        if (width >= 1024 && route !== 'metricas') {
           assert.ok(Math.abs(heading.titleTop - reference.titleTop) <= 1, `${route}: título alineado con Recepción a ${width}`)
           assert.ok(Math.abs(heading.height - reference.height) <= 1, `${route}: mismo espacio del encabezado a ${width}: ${JSON.stringify(heading)}`)
           assert.ok(Math.abs(heading.gap - reference.gap) <= 1, `${route}: misma separación del contenido a ${width}: ${JSON.stringify(heading)}`)
@@ -74,13 +74,13 @@ try {
             await page.click('[data-order-id]')
             await page.waitForSelector('.ws-sheet')
             const aligned = await page.evaluate(() => {
-              const panel = document.querySelector('.ws-layout').getBoundingClientRect()
               const search = document.querySelector('.ws-search input').getBoundingClientRect()
               const list = document.querySelector('.ws-queue-list').getBoundingClientRect()
+              const heading = document.querySelector('.ws-order-header').getBoundingClientRect()
               const tabs = document.querySelector('.sc-tabs').getBoundingClientRect()
               const last = document.querySelector('.sc-tabs > button:last-child').getBoundingClientRect()
               const count = document.querySelector('.sc-tab-count')
-              return { center: Math.abs((search.top + search.bottom) / 2 - panel.top - 42), edge: Math.abs(list.top - panel.top - 84), end: Math.abs(tabs.right - last.right), radius: parseFloat(getComputedStyle(count).borderRadius), countHeight: count.offsetHeight }
+              return { center: Math.abs((search.top + search.bottom - heading.top - heading.bottom) / 2), edge: Math.abs(list.top - heading.bottom), end: Math.abs(tabs.right - last.right), radius: parseFloat(getComputedStyle(count).borderRadius), countHeight: count.offsetHeight }
             })
             assert.ok(aligned.center <= 1 && aligned.edge <= 1, `${route}: buscador y encabezado alineados ${JSON.stringify(aligned)}`)
             assert.ok(aligned.end <= 1, `${route}: pestañas terminan en la última`)

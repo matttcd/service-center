@@ -2,6 +2,7 @@ import { useNotify } from '../context/notifications.js'
 import { useCallback, useEffect, useState } from 'react'
 import { Printer, RefreshCw, Save } from 'lucide-react'
 import { api } from '../utils/api.js'
+import LoadingSpinner from './LoadingSpinner.jsx'
 
 export default function PrinterSettings() {
   const [data, setData] = useState(null)
@@ -56,7 +57,7 @@ export default function PrinterSettings() {
       <div><h2 className="flex items-center gap-2 text-lg font-semibold text-slate-900 dark:text-white"><Printer size={20} className="text-primary-500" />Impresoras del local</h2><p className="mt-1 text-sm text-slate-500">Elegí dónde enviar las órdenes y las etiquetas desde cualquier equipo del local.</p></div>
       <button type="button" disabled={busy} onClick={load} className={secondary}><RefreshCw size={15} />Actualizar lista</button>
     </div>
-    {!form ? <p className="text-sm text-slate-500">{busy ? 'Buscando impresoras…' : 'Actualizá la lista para reintentar.'}</p> : <form onSubmit={save} className="space-y-6">
+    {!form ? busy ? <LoadingSpinner inline label="Buscando impresoras…" /> : <p className="text-sm text-slate-500">Actualizá la lista para reintentar.</p> : <form onSubmit={save} className="space-y-6">
       <section className="space-y-3 border-b border-slate-200 pb-6 dark:border-slate-800">
         {picker('orderPrinter', 'Órdenes y comprobantes · A4')}
         <button type="button" onClick={() => test('order')} disabled={busy || dirty || !form.orderPrinter} className={secondary}>Imprimir prueba A4</button>

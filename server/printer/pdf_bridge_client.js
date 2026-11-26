@@ -56,9 +56,9 @@ function sendPayload(payload) {
 }
 
 // Imprime un PDF (Buffer) en la impresora indicada (null = default del sistema).
-export async function printPdfToBridge(pdfBuffer, printerName = null) {
+export async function printPdfToBridge(pdfBuffer, printerName = null, copies = 1) {
   const base64 = pdfBuffer.toString('base64')
-  return sendPayload({ pdf: base64, printer: printerName || null })
+  return sendPayload({ pdf: base64, printer: printerName || null, copies })
 }
 
 // Solicita la lista de impresoras disponibles en la PC Windows.

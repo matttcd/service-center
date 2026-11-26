@@ -24,9 +24,9 @@ export const COMMON_CONDITIONS = [
 
 // Arreglos más comunes (cuando el problema se ve a simple vista).
 export const COMMON_FIXES = [
-  'Cambio de pantalla',
-  'Cambio de módulo',
-  'Cambio de batería',
+  'Pantalla',
+  'Módulo',
+  'Batería',
   'Pin de carga',
   'Micrófono',
   'Parlante',
@@ -42,3 +42,7 @@ export const MODEL_BADGE_COUNT = 10
 
 // Días de garantía que se imprimen en la orden.
 export const WARRANTY_DAYS = 30
+
+export const CHIP_SELECTED = 'inline-flex items-center gap-1 rounded-full bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-primary-700'
+export const CHIP_IDLE = 'inline-flex items-center gap-1 rounded-full border border-slate-400 bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-200 dark:border-slate-500 dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600'
+export const CHIP_ADD = 'inline-flex items-center gap-1 rounded-full border border-dashed border-primary-400 px-3 py-1.5 text-xs font-semibold text-primary-600 transition hover:bg-primary-50 dark:border-primary-500/40 dark:text-primary-400 dark:hover:bg-primary-500/10'

@@ -5,10 +5,11 @@ import { loadSession } from './storage.js'
 import { SESSION_EXPIRED_EVENT } from './sessionEvents.js'
 
 // Llama a un endpoint de la API con el token de sesión.
-export async function api(path, { method = 'GET', body } = {}) {
+export async function api(path, { method = 'GET', body, responseType = 'json', signal } = {}) {
   const session = loadSession()
   const headers = {}
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  const form = typeof FormData !== 'undefined' && body instanceof FormData
+  if (body !== undefined && !form) headers['Content-Type'] = 'application/json'
   if (session?.token) headers.Authorization = `Bearer ${session.token}`
 
   let res
@@ -16,13 +17,20 @@ export async function api(path, { method = 'GET', body } = {}) {
     res = await fetch(`/api${path}`, {
       method,
       headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal,
+      body: form ? body : body !== undefined ? JSON.stringify(body) : undefined,
     })
-  } catch {
+  } catch (error) {
+    if (signal?.aborted) throw error
     throw Object.assign(new Error('No se pudo conectar con el servidor.'), { status: 0 })
   }
 
   let data = {}
+  if (res.ok && responseType === 'blob') {
+    const blob = await res.blob()
+    if (session?.token !== loadSession()?.token) throw new Error('La sesión cambió.')
+    return blob
+  }
   try {
     data = await res.json()
   } catch {

@@ -21,4 +21,39 @@ describe('impresión nativa y etiquetas', () => {
     expect(html).toContain('<svg')
     expect(html).not.toContain('<script>')
   })
+
+  it.each([
+    ['revision', 'Revisión'],
+    ['visible', 'Reparación'],
+  ])('ordena cliente, modelo, tipo de ingreso y fecha para %s', (diagnosisType, intake) => {
+    const html = buildLabelHtml({ orderNumber: 'OS0001', brand: 'Samsung', model: 'A15', diagnosisType, createdAt: '2026-11-17' }, { fullName: 'Ana Pérez' }, { labelWidthMm: 55, labelHeightMm: 44 })
+    const content = html.slice(html.indexOf('<div class="label">'))
+    expect(content).toMatch(new RegExp(`^<div class="label"><strong>Ana Pérez</strong><p>Samsung A15</p><p class="work">${intake}</p>`))
+    expect(content).toContain('<svg')
+    expect(content).toContain('OS0001')
+    expect(content).toMatch(/<small>17\/11\/2026<\/small><\/div><\/html>$/)
+    expect(html).toContain('size: 55mm 44mm')
+  })
+
+  it.each(['visible', 'revision'])('incluye el arreglo definido en la etiqueta aunque haya ingresado para %s', (diagnosisType) => {
+    const html = buildLabelHtml({ orderNumber: 'OS0001', brand: 'Samsung', model: 'A15', diagnosisType, fix: 'Cambio de módulo, batería', createdAt: '2026-11-19' }, { fullName: 'Ana Pérez' }, { labelWidthMm: 55, labelHeightMm: 44 })
+    expect(html).toContain('<p class="work">Módulo, Batería</p>')
+    expect(html).not.toContain('Reparación:')
+    expect(html).not.toContain('Cambio de')
+    expect(html).toContain('white-space: normal')
+  })
+
+  it('escapa también el texto del arreglo en la etiqueta', () => {
+    const html = buildLabelHtml({ orderNumber: 'OS0001', fix: '<script>alert(1)</script>' }, null, PRINT_DEFAULTS)
+    expect(html).not.toContain('<script>')
+    expect(html).toContain('&lt;')
+  })
+  it.each([
+    ['2026-11-20', '20/11/2026'],
+    ['2026-11-20T01:30:00Z', '19/11/2026'],
+    [new Date('2026-11-20T12:00:00Z'), '20/11/2026'],
+  ])('formatea la fecha de etiqueta con día primero y zona del local (%s)', (createdAt, expected) => {
+    const html = buildLabelHtml({ orderNumber: 'OS0001', createdAt }, null, PRINT_DEFAULTS)
+    expect(html).toContain(`<small>${expected}</small></div></html>`)
+  })
 })

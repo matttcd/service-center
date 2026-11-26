@@ -1,6 +1,12 @@
 import { expect, it } from 'vitest'
 import { changedFields, equipmentEditRequest, rebaseEquipmentEdit } from '../../src/utils/orderEdits.js'
 
+it('guarda el cambio de revisión con el trabajo y presupuesto que se revisaron juntos', () => {
+  const base = { diagnosisType: 'revision', fix: '', price: 0, accessories: 'Funda' }
+  expect(equipmentEditRequest(base, { ...base, diagnosisType: 'visible', fix: 'Módulo', price: 45000 })).toEqual({ diagnosisType: 'visible', fix: 'Módulo', price: 45000, expected: { diagnosisType: 'revision', fix: '', price: 0 } })
+  expect(equipmentEditRequest(base, { ...base, accessories: 'Cargador' })).toEqual({ accessories: 'Cargador', expected: { accessories: 'Funda' } })
+})
+
 it('editar el PIN no sobrescribe cambios independientes del equipo desde otra PC', () => {
   const base = { brand: 'Samsung', pin: '1234', pattern: [0, 1, 2] }
   const fields = { ...base, pin: '4321' }

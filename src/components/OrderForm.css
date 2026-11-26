@@ -1,0 +1,6 @@
+.sc-intake-form .sc-intake-error { display:block; margin-top:6px; color:var(--ws-danger, #b91c1c); font-size:0.8125rem; line-height:1.4; }
+.sc-intake-form input[aria-invalid="true"], .sc-intake-form textarea[aria-invalid="true"] { border-color:var(--ws-danger, #b91c1c); }
+.sc-intake-form [role="group"][tabindex="-1"]:focus-visible { outline:2px solid var(--ws-blue, #2563eb); outline-offset:4px; border-radius:8px; }
+.sc-intake-form .sc-intake-server-error { padding:12px; border:1px solid currentColor; border-radius:8px; }
+.dark .sc-intake-form .sc-intake-error { color:#fca5a5; }
+.dark .sc-intake-form input[aria-invalid="true"], .dark .sc-intake-form textarea[aria-invalid="true"] { border-color:#fca5a5; }

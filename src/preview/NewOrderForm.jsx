@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { Check, ListPlus, Plus, Search, X } from 'lucide-react'
 import PatternPad from '../components/PatternPad.jsx'
+import MoneyInput from '../components/MoneyInput.jsx'
 import { DEVICE_TYPES } from '../../shared/fsm.js'
 import { BRAND_BADGE_COUNT, MODEL_BADGE_COUNT } from '../utils/constants.js'
 import { DeviceIcon } from './OrderWorkspace.jsx'
@@ -65,7 +66,7 @@ export default function NewOrderForm({ state, value, set, onSubmit, onClose }) {
       <div className="fp-intake-flags"><label className="fp-checkbox"><input type="checkbox" checked={value.isSimpleService} onChange={(event) => set({ isSimpleService: event.target.checked })} />Servicio simple</label><label className="fp-checkbox"><input type="checkbox" checked={value.isExternal} onChange={(event) => set({ isExternal: event.target.checked, externalTech: value.externalTech || options('externals')[0] })} />Enviar a técnico externo</label></div>
       {value.isExternal && <Field label="Técnico externo"><select value={value.externalTech} onChange={(event) => set({ externalTech: event.target.value })}>{options('externals').map((name) => <option key={name}>{name}</option>)}</select></Field>}
       <Field label="Notas generales"><textarea required rows={3} value={value.issue} onChange={(event) => set({ issue: event.target.value })} /></Field>
-      {repair && <>{chips('work', 'Trabajo a realizar', 8, 'customFix')}<div className="fp-form-grid"><Field label="Presupuesto" type="number" required min="1" step="0.01" value={value.price} onChange={(event) => set({ price: event.target.value })} /><Field label="Seña" type="number" min="0" step="0.01" value={value.advance} onChange={(event) => set({ advance: event.target.value })} /></div></>}
+      {repair && <>{chips('work', 'Trabajo a realizar', 8, 'customFix')}<div className="fp-form-grid"><Field label="Presupuesto"><MoneyInput required min="1" value={value.price} onChange={(price) => set({ price })} /></Field><Field label="Seña"><MoneyInput value={value.advance} onChange={(advance) => set({ advance })} /></Field></div></>}
     </section>
     <FormActions onClose={onClose} label="Crear orden" />
   </form>

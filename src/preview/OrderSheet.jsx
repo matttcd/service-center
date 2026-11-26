@@ -1,4 +1,4 @@
-import { ArrowLeft, Clock3, Phone, Mail, MapPin, KeyRound, IdCard, Grid3X3, Smartphone, Cable } from 'lucide-react'
+import { ArrowLeft, Clock3, Phone, MapPin, KeyRound, IdCard, Grid3X3, Smartphone, Cable } from 'lucide-react'
 import { PatternPreview } from '../components/PatternPad.jsx'
 import { STATUS_LABELS } from './preview-model.js'
 
@@ -40,7 +40,7 @@ export default function OrderSheet({ order, customer, users, onBack, tools, chil
         <div className="fp-reception-customer-identity"><span className="fp-avatar" aria-hidden="true">{name.split(' ').filter(Boolean).slice(0, 2).map((word) => word[0]).join('')}</span><div><h3 id="reception-customer"><span className="sr-only">Cliente: </span>{name}</h3><dl className="fp-reception-customer-id"><div><dt><IdCard size={14} aria-hidden="true" />DNI</dt><dd>{customer?.dni || '—'}</dd></div></dl></div></div>
         <dl className="fp-reception-contacts">
           <div><dt><Phone size={14} />Teléfono</dt><dd>{customer?.phone || order.phone || '—'}</dd></div><div><dt><Phone size={14} aria-hidden="true" />Teléfono 2</dt><dd>{customer?.phone2 || '—'}</dd></div><div><dt><Phone size={14} aria-hidden="true" />Teléfono 3</dt><dd>{customer?.phone3 || '—'}</dd></div>
-          <div className="fp-contact-address"><dt><Mail size={14} />Correo</dt><dd>{customer?.email || '—'}</dd></div><div className="fp-contact-address"><dt><MapPin size={14} />Domicilio</dt><dd>{customer?.address || '—'}</dd></div>
+          <div className="fp-contact-address"><dt><MapPin size={14} />Domicilio</dt><dd>{customer?.address || '—'}</dd></div>
         </dl>
       </section>
       <section className="fp-reception-tracking" aria-labelledby="reception-followup"><h3 id="reception-followup" className="sr-only"><Clock3 size={16} />Seguimiento</h3><dl>

@@ -108,9 +108,6 @@ export function timeSinceStatus(order, targetStatus) {
   return timeAgo(entry?.at || order.createdAt)
 }
 
-export function isValidEmail(email) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-}
 
 // Tono del badge según el estado.
 export function orderStatusTone(status) {
@@ -124,6 +121,7 @@ export function orderStatusTone(status) {
     terminado: 'green',
     entregado: 'slate',
     en_tercero: 'amber',
+    devuelto_externo: 'amber',
   }
   return map[status] || 'slate'
 }

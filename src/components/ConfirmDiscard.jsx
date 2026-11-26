@@ -7,7 +7,7 @@ export default function ConfirmDiscard({ onStay, onDiscard, message }) {
   return (
     <div className="space-y-4">
       <p className="flex items-start gap-2 text-sm text-slate-600 dark:text-slate-300">
-        <AlertTriangle size={18} className="mt-0.5 shrink-0 text-accent-500" />
+        <AlertTriangle size={18} className="mt-0.5 shrink-0 text-red-500" />
         {message || 'Hay cambios sin guardar. Si salís, se perderán.'}
       </p>
       <div className="flex gap-3">

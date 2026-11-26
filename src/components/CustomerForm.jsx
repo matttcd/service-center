@@ -7,7 +7,7 @@ import { useState, useEffect } from 'react'
 import { Plus } from 'lucide-react'
 import Modal from './Modal.jsx'
 import ConfirmDiscard from './ConfirmDiscard.jsx'
-import { isValidEmail, titleCase } from '../utils/helpers.js'
+import { titleCase } from '../utils/helpers.js'
 
 export default function CustomerForm({ open, onClose, onSubmit, initial, serverError }) {
   const [form, setForm] = useState({
@@ -16,7 +16,6 @@ export default function CustomerForm({ open, onClose, onSubmit, initial, serverE
     phone: '',
     phone2: '',
     phone3: '',
-    email: '',
     address: '',
   })
   const [snapshot, setSnapshot] = useState('')
@@ -38,10 +37,9 @@ export default function CustomerForm({ open, onClose, onSubmit, initial, serverE
           phone: initial.phone,
           phone2: initial.phone2 || '',
           phone3: initial.phone3 || '',
-          email: initial.email,
           address: initial.address,
         }
-      : { fullName: '', dni: '', phone: '', phone2: '', phone3: '', email: '', address: '' }
+      : { fullName: '', dni: '', phone: '', phone2: '', phone3: '', address: '' }
     setSnapshot(JSON.stringify(base))
     setForm(base)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -68,7 +66,6 @@ export default function CustomerForm({ open, onClose, onSubmit, initial, serverE
     if (saving) return
     if (!form.fullName.trim()) return setError('El nombre completo es obligatorio.')
     if (form.dni && !/^\d{6,8}$/.test(form.dni)) return setError('El DNI debe tener entre 6 y 8 dígitos.')
-    if (form.email && !isValidEmail(form.email)) return setError('Ingresá un email válido.')
     setSaving(true)
     const result = await onSubmit({
       ...form,
@@ -174,18 +171,6 @@ export default function CustomerForm({ open, onClose, onSubmit, initial, serverE
             Agregar otro teléfono
           </button>
         )}
-        <div>
-          <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
-            Email
-          </label>
-          <input
-            type="email"
-            value={form.email}
-            onChange={set('email')}
-            placeholder="cliente@mail.com"
-            className={inputCls}
-          />
-        </div>
         <div>
           <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
             Dirección

@@ -64,7 +64,7 @@ export default function Modal({ open, onClose, title, children, maxWidth = 'max-
     <div className={`sc-modal fixed inset-0 ${zIndex} flex items-center justify-center`} style={viewport ? { height: viewport.height, top: viewport.top, bottom: 'auto', '--sc-modal-height': `${viewport.height}px` } : undefined}>
       {/* Overlay */}
       <div
-        className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm"
+        className="fixed inset-0 bg-slate-900/60"
         onClick={dismissible ? onClose : undefined}
         aria-hidden="true"
       />

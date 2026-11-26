@@ -30,6 +30,10 @@ tools/
 test-results/
 release/
 
+# Herramientas y hooks instalados localmente para el agente
+.agents/skills/
+.codex/hooks.json
+
 # PDFs generados por los scripts de prueba de medición/solapamiento
 test-*.pdf
 

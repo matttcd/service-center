@@ -4,7 +4,8 @@ const base = process.env.VERIFY_URL || 'http://127.0.0.1:8181', ui = process.env
 assert.match(base, /^http:\/\/(localhost|127\.0\.0\.1):818[123]$/)
 assert.match(ui, /^http:\/\/(localhost|127\.0\.0\.1):(818[123]|517[67])$/)
 for (const url of new Set([base, ui])) assert.equal((await fetch(`${url}/api/health`).then(r => r.json())).verification, 'service-center-isolated-tests')
-const login = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'admin@local.com', password: 'Browser-updated-2026' }) }).then(r => r.json())
+const adminProfile = (await fetch(`${base}/api/auth/profiles`).then(response => response.json())).profiles.find(profile => profile.role === 'admin')
+const login = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ profileId: adminProfile.id, password: 'Browser-updated-2026' }) }).then(r => r.json())
 assert.ok(login.token)
 const api = async (route, method = 'GET', body) => {
   const response = await fetch(`${base}/api${route}`, { method, headers: { Authorization: `Bearer ${login.token}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
@@ -47,11 +48,12 @@ try {
     await click('Registrar respuesta', '.ws-footer'); await page.waitForSelector('[role=dialog] select'); await page.select('[role=dialog] select', response)
     if (response === 'reject') {
       fail = true
-      await page.$eval('[role=dialog] input[type=number]', input => { const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; setter.call(input, '3500'); input.dispatchEvent(new Event('input', { bubbles: true })) })
+      await page.$eval('[role=dialog] input[inputmode=decimal]', input => { input.focus(); input.select() })
+      await page.keyboard.type('3500')
       await click('Guardar respuesta', '[role=dialog]')
       await page.waitForFunction(() => document.querySelector('[data-notification=error]')?.textContent.includes('No se guardó'))
       assert.equal(await page.$eval('[role=dialog] select', node => node.value), 'reject')
-      assert.equal(await page.$eval('[role=dialog] input[type=number]', node => node.value), '3500')
+      assert.equal(await page.$eval('[role=dialog] input[inputmode=decimal]', node => node.value), '3.500')
       assert.equal((await api(`/orders/${order.id}`)).order.status, 'presupuesto')
       fail = false
     }

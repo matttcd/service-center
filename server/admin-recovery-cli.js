@@ -24,13 +24,14 @@ try {
     const health = await fetch(base + '/api/health', { signal: AbortSignal.timeout(10000) }).then((response) => response.json())
     if (health.status !== 'ok' || health.instance !== process.env.INSTANCE_ID) throw new Error()
     ;({ prisma } = await import('./db.js'))
-    const admin = await prisma.user.findFirst({ where: { email: 'admin@local.com', role: 'admin', active: true }, select: { id: true } })
+    if (typeof data.profileId !== 'string' || !data.profileId || data.profileId.length > 128) throw new Error()
+    const admin = await prisma.user.findFirst({ where: { id: data.profileId, role: 'admin', active: true }, select: { id: true } })
     if (!admin) throw new Error()
     if (mode === 'reset') {
       const { default: bcrypt } = await import('bcryptjs')
       const hash = await bcrypt.hash(password, 12)
       await prisma.$transaction(async (db) => {
-        const updated = await db.user.updateMany({ where: { id: admin.id, email: 'admin@local.com', role: 'admin', active: true }, data: { password: hash } })
+        const updated = await db.user.updateMany({ where: { id: admin.id, role: 'admin', active: true }, data: { password: hash } })
         if (updated.count !== 1) throw new Error()
         await db.auditLog.create({ data: { userId: admin.id, action: 'password_reset_local', table: 'users', recordId: admin.id, details: 'Recuperación del administrador autorizada mediante permisos de Windows.' } })
       })

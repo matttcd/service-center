@@ -82,7 +82,8 @@ try {
   await page.keyboard.press('Enter')
   await page.keyboard.type('Segunda clausula')
   for (const [word, tag] of [['Negrita', 'strong'], ['Cursiva', 'em'], ['Subrayado', 'u']]) {
-    await page.$eval('.sc-terms-editor', (editor, word) => {
+    await page.$eval('.sc-terms-editor', async (editor, word) => {
+      const remembered = new Promise(resolve => document.addEventListener('selectionchange', resolve, { once: true }))
       const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT)
       let node
       while ((node = walker.nextNode())) {
@@ -93,6 +94,7 @@ try {
         range.setEnd(node, start + word.length)
         window.getSelection().removeAllRanges()
         window.getSelection().addRange(range)
+        await remembered
         return
       }
       throw new Error(`No aparece ${word} en el editor`)
@@ -162,8 +164,12 @@ try {
     }
     return request.continue()
   })
-  await page.goto(`${base}/recepcion`, { waitUntil: 'domcontentloaded' })
-  await page.waitForSelector('[data-order-id]'); await page.click('[data-order-id]')
+  const printSessionToken = await page.evaluate(() => JSON.parse(localStorage.getItem('service_session_v1')).token)
+  const printableOrders = await fetch(`${base}/api/orders?limit=1`, { headers: { Authorization: `Bearer ${printSessionToken}` } })
+  assert.ok(printableOrders.ok)
+  const printableOrder = (await printableOrders.json()).orders[0]
+  assert.ok(printableOrder, 'Debe existir una orden para comprobar su PDF.')
+  await page.goto(`${base}/ordenes/${printableOrder.id}`, { waitUntil: 'domcontentloaded' })
   await page.waitForSelector('.ws-sheet')
   await page.click('[aria-haspopup=menu]')
   await click('Imprimir orden', '[role=menu]')
@@ -187,6 +193,11 @@ try {
     return ink > 1000
   }), 'La vista previa debe dibujar el comprobante, no un área vacía')
   assert.equal(await page.$eval('.sc-print-controls select', (node) => node.value), 'A4 de prueba')
+  assert.equal(await page.$eval('.sc-print-controls input[type=number]', (node) => node.value), '2')
+  await page.$eval('.sc-print-controls input[type=number]', (node) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(node, '3')
+    node.dispatchEvent(new Event('input', { bubbles: true }))
+  })
   await visuals('impresion-previa')
   for (let step = 0; step < 10; step++) {
     await page.keyboard.press('Tab')
@@ -195,13 +206,19 @@ try {
   await click('Imprimir')
   await page.waitForSelector('[aria-label=Notificaciones] [role=alert]')
   assert.equal(jobs.length, 1)
-  assert.deepEqual(jobs[0], { printer: 'A4 de prueba' })
+  assert.deepEqual(jobs[0], { printer: 'A4 de prueba', copies: 3, includeLabel: true })
   assert.equal(await page.$eval('.sc-print-controls select', (node) => node.value), 'A4 de prueba')
+  assert.equal(await page.$eval('.sc-print-controls input[type=number]', (node) => node.value), '3')
   await page.click('[aria-label="Cerrar notificación"]')
   failPrint = false
   await page.$eval('.sc-print-actions .primary', (node) => { node.click(); node.click() })
   await page.waitForSelector('[aria-label=Notificaciones] [role=status]')
   assert.equal(jobs.length, 2, 'Un doble clic no debe duplicar el trabajo')
+  assert.deepEqual(jobs[1], { printer: 'A4 de prueba', copies: 3, includeLabel: true })
+  await page.waitForSelector('[role=dialog]', { hidden: true })
+  await page.click('[aria-haspopup=menu]'); await click('Imprimir orden', '[role=menu]')
+  await page.waitForSelector('.sc-pdf-pages[aria-busy=false] canvas')
+  assert.equal(await page.$eval('.sc-print-controls input[type=number]', (node) => node.value), '2')
   const popupPromise = new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('El navegador cliente no abrió la pestaña PDF.')), 30000)
     page.once('popup', (popup) => { clearTimeout(timer); resolve(popup) })
@@ -211,6 +228,8 @@ try {
   await popup.waitForFunction(() => location.href.startsWith('blob:'))
   const blob = await popup.evaluate(() => location.href.split('#')[0])
   await popup.close()
+  await page.bringToFront()
+  for (const toast of await page.$$('[aria-label="Cerrar notificación"]')) if (await toast.isVisible()) await toast.click()
   await click('Cerrar')
   await page.waitForSelector('[role=dialog]', { hidden: true })
   assert.ok(await page.evaluate((url) => window.revokedPreviewUrls.includes(url), blob), 'La vista previa se libera al cerrar')

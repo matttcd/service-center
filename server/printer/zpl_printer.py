@@ -40,11 +40,12 @@ def ascii_text(s):
     return s
 
 
-def generate_zpl(order_number, phone_model, customer_name, date):
+def generate_zpl(order_number, phone_model, customer_name, date, work=''):
     order_number = ascii_text(order_number)
     phone_model = ascii_text(phone_model)
     customer_name = ascii_text(customer_name)
     date = ascii_text(date)
+    work = ascii_text(work)
     return (
         '^XA\r\n'
         '^PW832\r\n'                          # ancho de la etiqueta (~60mm)
@@ -63,8 +64,9 @@ def generate_zpl(order_number, phone_model, customer_name, date):
         '^FB832,1,0,C\r\n'
         '^A0N,22,22\r\n'
         '^FD' + customer_name + '^FS\r\n'
-        '^FO0,300\r\n'                        # fecha
-        '^FB832,1,0,C\r\n'
+        + ('^FO0,270\r\n^FB832,2,0,C\r\n^A0N,18,18\r\n^FD' + work + '^FS\r\n' if work else '')
+        + ('^FO0,320\r\n' if work else '^FO0,300\r\n')  # fecha
+        + '^FB832,1,0,C\r\n'
         '^A0N,18,18\r\n'
         '^FD' + date + '^FS\r\n'
         '^XZ\r\n'
@@ -151,6 +153,7 @@ def main():
     parser.add_argument('--model', default='')
     parser.add_argument('--customer', default='')
     parser.add_argument('--date', default='')
+    parser.add_argument('--work', default='')
     parser.add_argument('--printer', default='')
     args = parser.parse_args()
     if args.printer:
@@ -161,6 +164,7 @@ def main():
         args.model,
         args.customer,
         args.date,
+        args.work,
     )
     ok, err = print_label(zpl)
     sys.stdout.write(json.dumps({'ok': ok, 'error': err}))

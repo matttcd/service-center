@@ -1,4 +1,5 @@
 import { formatDni } from '../../shared/identifiers.js'
+import { sentenceCase } from '../../shared/text.js'
 import { orderAmounts } from '../../shared/order-workspace.js'
 import { cleanTerm } from '../../shared/terms.js'
 import { LOGO_DATA_URL } from './logo.js'
@@ -59,13 +60,14 @@ function patternSvg(pattern) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 150" width="110" height="110">${svg}</svg>`
 }
 
-function field(label, value, opts = {}) {
-  const cls = opts.cls || ''
-  const full = opts.full ? ' grid2-full' : ''
-  return `<div class="field${full}"><div class="lbl">${esc(label)}</div><div class="val ${cls}">${value || '<span style="color:#999">&mdash;</span>'}</div></div>`
-}
-
 export function buildOrderHtml(order, customer, contractBulletsOverride) {
+  const blank = order == null
+  function field(label, value, opts = {}) {
+    const cls = opts.cls || ''
+    const full = opts.full ? ' grid2-full' : ''
+    return `<div class="field${full}"><div class="lbl">${esc(label)}</div><div class="val ${cls}">${blank ? '&nbsp;' : value || '<span style="color:#999">&mdash;</span>'}</div></div>`
+  }
+
   const custName = customer?.fullName || order?.customerName || ''
   const dni = formatDni(customer?.dni)
   const phones = [customer?.phone, customer?.phone2, customer?.phone3].filter(Boolean).join(' / ') || '—'
@@ -76,11 +78,11 @@ export function buildOrderHtml(order, customer, contractBulletsOverride) {
   const pin = order?.pin || ''
   const noPin = order?.noPin || false
   const accessoryList = (order?.accessories || '').split(',').map((s) => s.trim()).filter(Boolean)
-  const conditionList = (order?.conditions || '').split(',').map((s) => s.trim()).filter(Boolean)
+  const conditionList = (order?.conditions || '').split(',').map(sentenceCase).filter(Boolean)
   const issue = (order?.issue || '').slice(0, 201).replace(/\n/g, ' ')
   const truncatedIssue = (order?.issue || '').length > 200 ? `${issue.slice(0, 200)}…` : issue
   const fixList = (order?.fix || '').split(',').map((s) => s.trim()).filter(Boolean)
-  const priceStr = order?.price > 0 ? formatMoney(order.price) : ''
+  const priceStr = order?.isLegacy || order?.price > 0 ? formatMoney(order.price) : ''
   const advanceStr = order?.advance > 0 ? formatMoney(order.advance) : ''
   const isRevision = order?.diagnosisType === 'revision'
 
@@ -138,8 +140,6 @@ export function buildOrderHtml(order, customer, contractBulletsOverride) {
   .sig-sep { width: 0.5px; background: #ccc; margin: 0 3mm; }
   .sig-block { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; }
   .sig-block-title { font-size: 8pt; font-weight: 700; color: #555; text-transform: uppercase; letter-spacing: 1px; text-align: center; margin-bottom: 3mm; }
-  .sig-sello { border: 0.5px dashed #bbb; border-radius: 2mm; height: 20mm; width: 35mm; max-width: 35mm; margin: 0 auto 3mm auto; display: flex; align-items: center; justify-content: center; }
-  .sig-sello-text { font-size: 6.5pt; color: #aaa; text-transform: uppercase; letter-spacing: 0.5px; }
   .sig-row { display: flex; gap: 3mm; }
   .sig-col { flex: 1; text-align: center; }
   .sig-col .sig-line { border-top: 0.5px solid #333; margin-top: 10mm; margin-bottom: 1.5mm; }
@@ -162,8 +162,8 @@ export function buildOrderHtml(order, customer, contractBulletsOverride) {
     </div>
     <div class="header-right">
       <div class="doc-title">Orden de Servicio</div>
-      <div class="order-num">${esc(order?.orderNumber || '')}</div>
-      <div class="order-date">${formatDateTime(order?.createdAt)}</div>
+      <div class="order-num">${blank ? '&nbsp;' : esc(order?.orderNumber || '')}</div>
+      <div class="order-date">${blank ? '&nbsp;' : `${order?.isLegacy ? 'Cargado en sistema: ' : ''}${formatDateTime(order?.createdAt)}`}</div>
     </div>
   </div>
 
@@ -175,7 +175,8 @@ export function buildOrderHtml(order, customer, contractBulletsOverride) {
     ${field('Domicilio', esc(address))}
   </div>
 
-  <h2>Equipo recibido</h2>
+  <h2>${order?.isLegacy ? 'Equipo anterior' : 'Equipo recibido'}</h2>
+  ${order?.isLegacy ? `<div class="grid2">${field('Ingreso anterior', order.previousReceivedOn?.split('-').reverse().join('/') || 'Sin fecha registrada')}${order.previousOrderNumber ? field('Referencia anterior', esc(order.previousOrderNumber)) : ''}</div>` : ''}
   <div class="equip-grid">
     <div class="equip-col">
       ${field('Marca / Modelo', esc(devName))}
@@ -186,21 +187,21 @@ export function buildOrderHtml(order, customer, contractBulletsOverride) {
       ${field('PIN / contrasena', noPin ? '<em style="color:#999">El cliente no proporcionó contraseña</em>' : esc(pin) || '—')}
       <div class="field">
         <div class="lbl">Patron de desbloqueo</div>
-        ${noPin ? '<em style="color:#999">El cliente no proporcionó patron</em>' : (order?.pattern?.length > 0 ? patternSvg(order.pattern) : '<div style="font-size:10pt;color:#999">Sin patron</div>')}
+        ${blank ? patternSvg([]) : noPin ? '<em style="color:#999">El cliente no proporcionó patron</em>' : (order?.pattern?.length > 0 ? patternSvg(order.pattern) : '<div style="font-size:10pt;color:#999">Sin patron</div>')}
       </div>
     </div>
     <div class="equip-col">
-      ${field('Recibido por', esc(receivedByName))}
+      ${field(order?.isLegacy ? 'Cargó' : 'Recibido por', esc(receivedByName))}
       ${field('Chequeos / notas generales', esc(truncatedIssue) || '<span style="color:#999">&mdash;</span>')}
     </div>
   </div>
 
   <h2>Reparacion</h2>
   ${order?.rejectedCharge != null ? field('Estado', 'Presupuesto rechazado · sin reparar') : ''}
-  ${field('Tipo de reparación', isRevision ? 'Revisión' : plainList(fixList, 8), { full: true })}
+  ${field(order?.isLegacy ? 'Trabajo anterior' : 'Tipo de reparación', order?.isLegacy ? fixList.length ? plainList(fixList, 8) : 'Trabajo anterior no informado' : isRevision ? 'Revisión' : plainList(fixList, 8), { full: true })}
   <div class="grid2">
-    ${field('Presupuesto', `<span class="val-price">${esc(priceStr) || '&mdash;'}</span>`)}
-    ${order?.advance > 0 ? field('Sena recibida', `<span class="val-price">${esc(advanceStr)}</span>`) : ''}
+    ${field(order?.isLegacy ? 'Saldo pendiente' : 'Presupuesto', `<span class="val-price">${esc(priceStr) || '&mdash;'}</span>`)}
+    ${blank || !order?.isLegacy && order?.advance > 0 ? field('Sena recibida', `<span class="val-price">${esc(advanceStr)}</span>`) : ''}
     ${order?.rejectedCharge != null ? field('Importe de retiro', `<span class="val-price">${esc(formatMoney(order.rejectedCharge))}</span>`) + field(orderAmounts(order).credit ? 'Saldo a favor' : 'Saldo', esc(formatMoney(Math.abs(orderAmounts(order).balance)))) : ''}
   </div>
 
@@ -231,7 +232,6 @@ export function buildOrderHtml(order, customer, contractBulletsOverride) {
   <div class="sig-sep"></div>
   <div class="sig-block">
     <div class="sig-block-title">Se retira en la fecha: ___/___/______</div>
-    <div class="sig-sello"><span class="sig-sello-text">Sello</span></div>
     <div class="sig-row">
       <div class="sig-col">
         <div class="sig-line">&nbsp;</div>

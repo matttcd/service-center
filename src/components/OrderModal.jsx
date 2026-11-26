@@ -30,6 +30,7 @@ import Modal from './Modal.jsx'
 import NotesModal from './NotesModal.jsx'
 import SparePartsModal from './SparePartsModal.jsx'
 import TechnicianSelect from './TechnicianSelect.jsx'
+import MoneyInput from './MoneyInput.jsx'
 import { PatternPreview } from './PatternPad.jsx'
 import {
   ORDER_STATUS_LABEL,
@@ -39,8 +40,7 @@ import {
   titleCase,
 } from '../utils/helpers.js'
 import { nextStatus, nextStatusLabel } from '../../shared/fsm.js'
-
-const FIX_FALLBACK = ['Cambio de pantalla', 'Cambio de módulo', 'Cambio de batería', 'Pin de carga', 'Micrófono', 'Parlante', 'Botón de encendido', 'Flex', 'Software', 'Limpieza']
+import { COMMON_FIXES } from '../utils/constants.js'
 
 function initials(name) {
   return String(name || '')
@@ -66,7 +66,7 @@ export default function OrderModal({ order, onClose }) {
   const navigate = useNavigate()
   const { currentUser } = useAuth()
   const { customers, setOrderStatus, toggleNotified, updateOrder, confirmOrder, editNote, deleteNote, addSparePart, editSparePart, deleteSparePart, catalogLists } = useData()
-  const fixOptions = catalogLists?.fixes?.length ? catalogLists.fixes : FIX_FALLBACK
+  const fixOptions = catalogLists?.fixes?.length ? catalogLists.fixes : COMMON_FIXES
   const [fixList, setFixList] = useState(() => (order?.fix || '').split(',').map((s) => s.trim()).filter(Boolean))
   const [customFix, setCustomFix] = useState('')
   const [priceText, setPriceText] = useState(order?.price ? String(order.price) : '')
@@ -488,12 +488,9 @@ export default function OrderModal({ order, onClose }) {
                   {canBudget && !isReadOnly && (
                   <div className="max-w-xs">
                     <label className={labelCls}>Presupuesto ($)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
+                    <MoneyInput
                       value={priceText}
-                      onChange={(e) => setPriceText(e.target.value)}
+                      onChange={setPriceText}
                       placeholder="0"
                       className={inputCls}
                     />

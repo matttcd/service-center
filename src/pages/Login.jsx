@@ -1,12 +1,12 @@
 // ============================================
 // Login: elegí tu perfil y entrá con tu contraseña
 // ============================================
-import { useNotify } from '../context/notifications.js'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { LogIn, AlertCircle, Loader2, ShieldCheck, Shield, Wrench, RefreshCw, ChevronDown } from 'lucide-react'
 import { useAuth } from '../context/AuthContext.jsx'
 import { api } from '../utils/api.js'
+import { consumePushDestination } from '../utils/push.js'
 import { loadLastProfile, saveLastProfile } from '../utils/storage.js'
 import { BRAND_NAME, BRAND_SUBTITLE } from '../utils/brand.js'
 import logoUrl from '../assets/gringologo-modified.png'
@@ -21,9 +21,11 @@ export default function Login() {
   const [selectedIndex, setSelectedIndex] = useState(0)
   const [menuOpen, setMenuOpen] = useState(false)
   const [password, setPassword] = useState('')
-  const setError = useNotify('error')
+  const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const menuRef = useRef(null)
+  const passwordId = useId()
+  const errorId = `${passwordId}-error`
 
   const loadProfiles = async () => {
     setLoading(true)
@@ -90,7 +92,7 @@ export default function Login() {
       await login(selected.id, password)
       saveLastProfile(selected.id)
       // Redirige al dashboard (el rol define lo que se muestra).
-      navigate('/', { replace: true })
+      navigate(consumePushDestination() || '/', { replace: true })
     } catch (err) {
       setError(err.message)
     } finally {
@@ -254,14 +256,17 @@ export default function Login() {
               </div>
 
               <div>
-                <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
+                <label htmlFor={passwordId} className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
                   Contraseña
                 </label>
                 <input
+                  id={passwordId}
                   type="password"
                   autoComplete="current-password"
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => { setPassword(e.target.value); setError('') }}
+                  aria-invalid={!!error}
+                  aria-describedby={error ? errorId : undefined}
                   placeholder="••••••"
                   className={inputCls}
                   required
@@ -276,6 +281,7 @@ export default function Login() {
                 {submitting ? <Loader2 size={16} className="animate-spin" /> : <LogIn size={16} />}
                 {submitting ? 'Ingresando...' : 'Iniciar sesión'}
               </button>
+              {error && <p id={errorId} role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
             </form>
           </div>
         )}

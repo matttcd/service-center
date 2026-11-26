@@ -1,14 +1,18 @@
 import { CATALOG } from '../seed.js'
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:4000'
-const EMAIL = process.env.EMAIL || 'admin@local.com'
+const PROFILE_ID = process.env.PROFILE_ID
 const PASSWORD = process.env.PASSWORD || 'admin123'
 
 async function login() {
+  const { profiles = [] } = await fetch(`${BASE_URL}/api/auth/profiles`).then((response) => response.json())
+  const admins = profiles.filter((profile) => profile.role === 'admin')
+  const profileId = PROFILE_ID || (admins.length === 1 ? admins[0].id : null)
+  if (!profileId) throw new Error('Indicá PROFILE_ID para elegir el perfil administrador.')
   const res = await fetch(`${BASE_URL}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: EMAIL, password: PASSWORD }),
+    body: JSON.stringify({ profileId, password: PASSWORD }),
   })
   const data = await res.json()
   if (!res.ok || !data.token) {
@@ -47,7 +51,7 @@ async function main() {
   console.log(`Modelos totales: ${allModels.length}`)
 
   // Login
-  console.log(`\nAutenticando como ${EMAIL}...`)
+  console.log('\nAutenticando con el perfil administrador...')
   const token = await login()
   console.log('OK')
 

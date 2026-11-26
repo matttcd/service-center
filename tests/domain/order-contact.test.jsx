@@ -14,6 +14,16 @@ it('muestra la comunicación presencial sin ocultar los teléfonos del cliente',
   for (const phone of [customer.phone, customer.phone2, customer.phone3]) expect(html).toContain(phone)
 })
 
+it.each([
+  [{ phone: '1155550101', phone2: '', phone3: '  ' }, ['Teléfono'], ['Teléfono 2', 'Teléfono 3']],
+  [{ phone: '', phone2: '1155550102' }, ['Teléfono 2'], ['Teléfono', 'Teléfono 3']],
+  [{}, [], ['Teléfono', 'Teléfono 2', 'Teléfono 3']],
+])('solo muestra los teléfonos cargados en la barra del cliente (%j)', (phones, visible, hidden) => {
+  const html = renderToStaticMarkup(<MemoryRouter><OrderSheet order={order} customer={{ fullName: 'Ana', ...phones }} /></MemoryRouter>)
+  for (const label of visible) expect(html).toContain(`${label}</dt>`)
+  for (const label of hidden) expect(html).not.toContain(`${label}</dt>`)
+})
+
 it('incluye la comunicación presencial en el PDF, conserva teléfonos e invalida la copia anterior', () => {
   const html = buildOrderHtml(order, customer)
   expect(html).toContain('Sin medio de comunicación · confirma en el local')

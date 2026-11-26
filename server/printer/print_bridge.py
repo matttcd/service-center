@@ -101,7 +101,9 @@ def print_zpl(zpl_data, printer_name=None):
         return False, str(e)
 
 
-def print_pdf(pdf_bytes, printer_name=None):
+def print_pdf(pdf_bytes, printer_name=None, copies=1):
+    if type(copies) is not int or not 1 <= copies <= 99:
+        return False, 'La cantidad de copias debe ser un entero entre 1 y 99.'
     if not os.path.exists(SUMATRA_PDF):
         return False, f'SumatraPDF no encontrado en {SUMATRA_PDF}. Instalalo o setea SUMATRA_PDF.'
     fd, path = tempfile.mkstemp(suffix='.pdf')
@@ -113,6 +115,8 @@ def print_pdf(pdf_bytes, printer_name=None):
             args += ['-print-to', printer_name]
         else:
             args += ['-print-to-default']
+        if copies > 1:
+            args += ['-print-settings', f'{copies}x']
         args.append(path)
         proc = subprocess.run(args, capture_output=True, text=True, timeout=60)
         if proc.returncode != 0:
@@ -180,7 +184,7 @@ def handle_client(conn, addr):
             except Exception:
                 _send_response(conn, False, 'PDF inválido (base64).')
                 return
-            ok, err = print_pdf(pdf_bytes, payload.get('printer') or None)
+            ok, err = print_pdf(pdf_bytes, payload.get('printer') or None, payload.get('copies', 1))
             _send_response(conn, ok, err)
             return
 

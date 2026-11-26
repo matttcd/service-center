@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { randomUUID } from 'node:crypto'
 
 const base = process.env.VERIFY_URL || 'http://localhost:8181'
 // Este archivo crea y restaura datos: solo admite el entorno descartable.
@@ -22,7 +23,8 @@ test('flujo completo y recuperación en PostgreSQL real', async (t) => {
   const health = await request('/health', { as: null })
   assert.equal(health.verification, 'service-center-isolated-tests', 'Se requiere un servidor marcado como entorno de verificación aislado.')
   await request('/bootstrap', { as: null, status: 401 })
-  const login = await post('/auth/login', { email: 'admin@local.com', password: 'admin123' })
+  const adminProfile = (await request('/auth/profiles')).profiles.find(profile => profile.role === 'admin')
+  const login = await post('/auth/login', { profileId: adminProfile.id, password: 'admin123' })
   token = login.token
   assert.equal(login.user.mustChangePassword, true)
   assert.equal('password' in login.user, false)
@@ -51,6 +53,63 @@ test('flujo completo y recuperación en PostgreSQL real', async (t) => {
   })).order
   const state = async (order, status, extras = {}, options = {}) => (await post(`/orders/${order.id}/status`, { status, ...extras }, options)).order
   let visible
+  await t.test('equipo anterior: datos mínimos, aviso, retiro, saldo y métricas sin ingresos ficticios', async () => {
+    const client = await post('/customers', { fullName: 'Cliente Anterior', phone: '1100000099' })
+    const before = await request('/metrics')
+    const payload = { requestId: 'verification-legacy-0001', customerId: client.id, isLegacy: true, deviceType: 'Celular', brand: 'Samsung', model: 'A10', price: 12500, previousReceivedOn: '2020-02-29', previousOrderNumber: 'Papel 199' }
+    const results = await Promise.all([post('/orders', payload, { as: t.counterToken }), post('/orders', payload, { as: t.counterToken })])
+    let old = results[0].order
+    assert.equal(old.id, results[1].order.id)
+    assert.equal(old.status, 'terminado')
+    assert.equal(old.isLegacy, true)
+    assert.equal(old.advance, 0)
+    assert.equal(old.previousReceivedOn, '2020-02-29')
+    assert.ok(old.orderNumber.startsWith('OS'))
+    assert.ok(old.createdAt > '2026-01-01')
+    assert.equal(old.notified, false)
+    assert.equal(old.repairedBy, null)
+    assert.equal(old.assignedTo, null)
+    assert.ok(old.history.some(entry => entry.by === t.reception && entry.note.includes('Equipo anterior')))
+    const loaded = await request('/metrics')
+    assert.equal(loaded.income.today, before.income.today)
+    assert.deepEqual(loaded.devicesByPeriod, before.devicesByPeriod)
+    assert.deepEqual(loaded.avgRepairDaysByTech, before.avgRepairDaysByTech)
+    await post('/orders', { ...payload, previousOrderNumber: 'Otro papel' }, { as: t.counterToken, status: 409 })
+    await put(`/orders/${old.id}`, { isLegacy: false }, { status: 400 })
+    await state(old, 'entregado', { pickup: { pickupBy: 'client' } }, { as: t.counterToken, status: 400 })
+    old = (await put(`/orders/${old.id}`, { fix: 'Módulo', previousOrderNumber: 'Papel 199 corregido', expected: { fix: '', previousOrderNumber: 'Papel 199', status: 'terminado' } }, { as: t.counterToken })).order
+    assert.equal(old.fix, 'Módulo')
+    assert.equal(old.previousOrderNumber, 'Papel 199 corregido')
+    await post(`/orders/${old.id}/notified`, { notified: true }, { as: t.counterToken })
+    old = await state(old, 'entregado', { pickup: { pickupBy: 'client' } }, { as: t.counterToken })
+    assert.equal((await request('/metrics')).income.today, before.income.today + 12500)
+    const noContact = (await post('/orders', { customerId: client.id, isLegacy: true, deviceType: 'Celular', brand: 'Samsung', model: 'A10', price: 0, noContact: true })).order
+    await state(noContact, 'entregado', { pickup: { pickupBy: 'client' } }, { as: t.counterToken })
+    assert.equal((await request('/metrics')).income.today, before.income.today + 12500)
+  })
+  await t.test('edición completa conserva la orden, registra cambios y revierte conflictos de cliente', async () => {
+    const client = await post('/customers', { fullName: 'Cliente Edición', dni: '30123462', address: 'Calle 123', phone: '1100000001' })
+    const original = await create({ customerId: client.id, diagnosisType: 'revision', advance: 100 })
+    const edited = (await put(`/orders/${original.id}`, {
+      diagnosisType: 'visible', fix: 'Módulo', price: 45000, advance: 500,
+      accessories: 'Cargador', customer: { phone: '1100000002' },
+      expectedCustomer: { phone: '1100000001' },
+      expected: { status: 'recibido', diagnosisType: 'revision', fix: '', price: 0, advance: 100 },
+    }, { as: t.counterToken })).order
+    assert.equal(edited.id, original.id)
+    assert.equal(edited.orderNumber, original.orderNumber)
+    assert.equal(edited.fix, 'Módulo')
+    assert.equal(edited.customer.phone, '1100000002')
+    assert.ok(edited.history.some(entry => entry.by === t.reception && entry.at && entry.note?.includes('Teléfono: 1100000001 → 1100000002')))
+    await put(`/orders/${original.id}`, { model: 'Conflicto', customer: { phone: '1100000003' }, expectedCustomer: { phone: '1100000001' } }, { as: t.counterToken, status: 409 })
+    const unchanged = (await request(`/orders/${original.id}`)).order
+    assert.equal(unchanged.model, original.model)
+    assert.equal(unchanged.customer.phone, '1100000002')
+    const reassigned = (await put(`/orders/${original.id}`, { customerId: null, customer: { fullName: 'Nuevo Cliente Edición', dni: '30123463', address: 'Calle 456', phone: '1100000004' }, expected: { customerId: client.id } }, { as: t.counterToken })).order
+    assert.notEqual(reassigned.customerId, client.id)
+    assert.equal(reassigned.id, original.id)
+    assert.equal(reassigned.customer.dni, '30123463')
+  })
   await t.test('ingreso obligatorio, DNI reutilizado y modelos separados por dispositivo', async () => {
     const fields = { customerId: customer.id, deviceType: 'Celular', brand: 'Samsung', model: 'Galaxy A15', issue: 'No carga', conditions: 'Apagado', accessories: 'Sin accesorios', noPin: true, diagnosisType: 'revision' }
     for (const key of ['deviceType', 'brand', 'model', 'issue', 'conditions', 'accessories']) await post('/orders', { ...fields, [key]: '' }, { status: 400 })
@@ -66,6 +125,10 @@ test('flujo completo y recuperación en PostgreSQL real', async (t) => {
     assert.equal(reused.customer.phone2, '1155552222')
     assert.equal(reused.customer.phone3, '1155553333')
     await post('/customers', { fullName: 'Duplicado', dni: '30123460' }, { status: 400 })
+    const withoutPhone = await post('/customers', { fullName: 'Sin contacto', dni: '30123461', address: 'Calle 123' })
+    await post('/orders', { ...fields, customerId: withoutPhone.id }, { status: 400 })
+    const inPerson = await create({ customerId: withoutPhone.id, diagnosisType: 'revision', noContact: true })
+    assert.equal(inPerson.noContact, true)
     for (const type of ['Celular', 'Tablet', 'Smart TV']) {
       const catalog = await request(`/catalog?deviceType=${encodeURIComponent(type)}`)
       assert.ok(catalog.models.length)
@@ -108,10 +171,33 @@ test('flujo completo y recuperación en PostgreSQL real', async (t) => {
     await put(`/orders/${visible.id}`, { pin: '4321', pattern: [0, 1, 2], expected: { pin: '', pattern: [] } }, { as: t.counterToken })
     await state(visible, 'en_reparacion', {}, { status: 400 })
     visible = await state(visible, 'en_reparacion', { assignedTo: t.technician })
-    await put(`/orders/${visible.id}`, { fix: 'Cambio de batería, Limpieza', note: 'Revisado' }, { as: t.techToken })
-    visible = await state(visible, 'falta_repuestos', {}, { as: t.techToken })
-    await put(`/orders/${visible.id}`, { addSparePart: { name: 'Batería', quantity: 1 } }, { as: t.techToken })
+    visible = (await put(`/orders/${visible.id}`, { fix: 'Cambio de batería, Limpieza', note: 'Revisado' }, { as: t.techToken })).order
+    assert.equal(visible.status, 'presupuesto')
+    assert.equal(visible.price, 0, 'El trabajo nuevo no hereda los $30000 de la batería.')
+    assert.equal(visible.advance, 5000)
+    assert.ok(visible.history.some(entry => entry.note === 'Presupuesto: $30000 → $0' && entry.by === t.technician))
+    await post(`/orders/${visible.id}/notified`, { notified: true }, { as: t.counterToken, status: 400 })
+    await post(`/orders/${visible.id}/confirm`, { confirmed: true }, { as: t.counterToken, status: 400 })
+    visible = (await put(`/orders/${visible.id}`, { price: 30000 }, { as: t.counterToken })).order
+    await post(`/orders/${visible.id}/notified`, { notified: true }, { as: t.counterToken })
+    await post(`/orders/${visible.id}/confirm`, { confirmed: true }, { as: t.counterToken })
     visible = await state(visible, 'en_reparacion', {}, { as: t.techToken })
+    visible = await state(visible, 'falta_repuestos', {}, { as: t.techToken })
+    visible = (await put(`/orders/${visible.id}`, { addSparePart: { name: 'Batería', quantity: 1 } }, { as: t.techToken })).order
+    await state(visible, 'en_reparacion', {}, { as: t.techToken, status: 400 })
+    const battery = visible.sparePartsLog.find(part => part.name === 'Batería' && !part.archived)
+    await post(`/orders/${visible.id}/parts/${battery.id}/movements`, { id: randomUUID(), kind: 'entrega', quantity: 1, recipientId: t.technician }, { as: t.counterToken })
+    visible = await state(visible, 'en_reparacion', {}, { as: t.techToken })
+    visible = await state(visible, 'terminado', {}, { as: t.techToken })
+    visible = await state(visible, 'recibido', {}, { as: t.counterToken })
+    assert.equal(visible.assignedTo, null)
+    assert.equal(visible.acceptedAt, null)
+    assert.equal(visible.notified, false)
+    assert.equal(visible.warrantyReturn, false)
+    assert.equal(visible.price, 30000)
+    assert.equal(visible.advance, 5000)
+    assert.ok(visible.history.some(entry => entry.note === 'Devuelto al taller sin técnico asignado'))
+    visible = await state(visible, 'en_reparacion', { assignedTo: t.technician }, { as: t.techToken })
     visible = await state(visible, 'terminado', {}, { as: t.techToken })
     await state(visible, 'entregado', {}, { status: 400 })
     await post(`/orders/${visible.id}/notified`, { notified: true }, { as: t.counterToken })
@@ -145,6 +231,29 @@ test('flujo completo y recuperación en PostgreSQL real', async (t) => {
     await post(`/orders/${order.id}/confirm`, { confirmed: true })
     order = await state(order, 'en_reparacion', {}, { as: t.techToken })
     assert.equal(order.status, 'en_reparacion')
+  })
+  await t.test('recepción devuelve el presupuesto al mismo técnico para revisar y requiere nueva aprobación', async () => {
+    let order = await create({ diagnosisType: 'revision', advance: 5000 })
+    order = await state(order, 'en_revision', { assignedTo: t.technician }, { as: t.techToken })
+    const accepted = order.acceptedAt
+    await put(`/orders/${order.id}`, { fix: 'Módulo' }, { as: t.techToken })
+    order = await state(order, 'presupuesto', {}, { as: t.techToken })
+    await put(`/orders/${order.id}`, { price: 45000 }, { as: t.counterToken })
+    await post(`/orders/${order.id}/notified`, { notified: true }, { as: t.counterToken })
+    await post(`/orders/${order.id}/confirm`, { confirmed: true }, { as: t.counterToken })
+    await state(order, 'en_revision', {}, { as: t.techToken, status: 403 })
+    order = await state(order, 'en_revision', {}, { as: t.counterToken })
+    assert.equal(order.assignedTo, t.technician)
+    assert.equal(order.acceptedAt, accepted)
+    assert.equal(order.repairedBy, t.technician)
+    assert.equal(order.price, 45000)
+    assert.equal(order.advance, 5000)
+    assert.equal(order.fix, 'Módulo')
+    assert.equal(order.notified, false)
+    assert.equal(order.confirmed, false)
+    await state(order, 'en_reparacion', {}, { as: t.techToken, status: 400 })
+    order = await state(order, 'presupuesto', {}, { as: t.techToken })
+    await state(order, 'en_reparacion', {}, { as: t.techToken, status: 400 })
   })
   await t.test('aceptación, reasignación y toma concurrente', async () => {
     let order = await create({ diagnosisType: 'revision' })
@@ -200,18 +309,59 @@ test('flujo completo y recuperación en PostgreSQL real', async (t) => {
     let simple = await create({ isSimpleService: true, fix: 'Limpieza', price: 1000 })
     simple = await state(simple, 'terminado', {}, { as: t.counterToken })
     assert.equal(simple.status, 'terminado')
-    let external = await create()
+    let external = await create({ diagnosisType: 'revision' })
     external = await state(external, 'en_tercero', { externalTech: 'Laboratorio Externo' })
     external = await state(external, 'recibido')
+    assert.equal(external.status, 'devuelto_externo')
     assert.ok(external.externalReturnAt)
     assert.equal(external.isExternal, false)
+    await post(`/orders/${external.id}/assign`, { userId: t.technician }, { as: t.techToken, status: 403 })
+    await post(`/orders/${external.id}/status`, { status: 'recibido' }, { as: t.techToken, status: 403 })
+    await post(`/orders/${external.id}/status`, { status: 'presupuesto' }, { as: t.counterToken, status: 400 })
+    await state(external, 'presupuesto', {}, { as: t.techToken, status: 403 })
+    external = (await put(`/orders/${external.id}`, { fix: 'Flasheo', price: 79000 }, { as: t.counterToken })).order
+    assert.equal(external.status, 'presupuesto', 'Cambiar el importe envía automáticamente a presupuesto.')
+    assert.equal(external.price, 79000)
+    assert.equal(external.fix, 'Flasheo')
+    assert.equal(external.assignedTo, null)
+    assert.equal(external.confirmed, false)
+    assert.equal(external.notified, false)
+    await post(`/orders/${external.id}/confirm`, { confirmed: true }, { as: t.counterToken, status: 400 })
+    await post(`/orders/${external.id}/notified`, { notified: true }, { as: t.counterToken })
+    assert.equal((await post(`/orders/${external.id}/confirm`, { confirmed: true }, { as: t.counterToken })).order.confirmed, true)
+    external = await state(external, 'en_tercero', { externalTech: 'Laboratorio Externo' }, { as: t.counterToken })
+    external = await state(external, 'recibido', {}, { as: t.counterToken })
+    external = (await post(`/orders/${external.id}/external-return`, { decision: 'workshop' }, { as: t.counterToken })).order
+    assert.equal(external.assignedTo, null)
+    external = await state(external, 'en_tercero', { externalTech: 'Otro laboratorio' }, { as: t.counterToken })
+    external = await state(external, 'devuelto_externo', {}, { as: t.counterToken })
+    external = (await post(`/orders/${external.id}/external-return`, { decision: 'pickup', repaired: true }, { as: t.counterToken })).order
+    assert.equal(external.repairedBy, null)
     let returned = await create()
     returned = await state(returned, 'en_tercero', { externalTech: 'Laboratorio Externo' }, { as: t.counterToken })
-    returned = await state(returned, 'terminado', {}, { as: t.counterToken })
+    await state(returned, 'terminado', {}, { as: t.counterToken, status: 400 })
+    returned = (await post(`/orders/${returned.id}/external-return`, { decision: 'receive' }, { as: t.counterToken })).order
+    returned = (await post(`/orders/${returned.id}/external-return`, { decision: 'pickup', repaired: true }, { as: t.counterToken })).order
     assert.equal(returned.status, 'terminado')
     assert.equal(returned.isExternal, false)
     assert.equal(returned.repairedBy, null)
     await post(`/orders/${external.id}/pickup`, { pickupBy: 'client' }, { as: t.techToken, status: 403 })
+  })
+  await t.test('avisar y devolver al taller al mismo tiempo no deja un recibido avisado', async () => {
+    let pending = await create({ diagnosisType: 'visible', fix: 'Módulo', price: 15000, advance: 5000 })
+    pending = await state(pending, 'en_reparacion', { assignedTo: t.technician })
+    pending = await state(pending, 'terminado')
+    const headers = { Authorization: `Bearer ${t.counterToken}`, 'Content-Type': 'application/json' }
+    const responses = await Promise.all([
+      fetch(`${base}/api/orders/${pending.id}/status`, { method: 'POST', headers, body: JSON.stringify({ status: 'recibido' }) }),
+      fetch(`${base}/api/orders/${pending.id}/notified`, { method: 'POST', headers, body: JSON.stringify({ notified: true }) }),
+    ])
+    assert.equal(responses.filter(response => response.status === 200).length, 1)
+    assert.ok(responses.every(response => [200, 400, 409].includes(response.status)))
+    const saved = (await request(`/orders/${pending.id}`)).order
+    assert.equal(saved.price, 15000); assert.equal(saved.advance, 5000)
+    if (saved.status === 'recibido') { assert.equal(saved.notified, false); assert.equal(saved.assignedTo, null); assert.equal(saved.acceptedAt, null) }
+    else { assert.equal(saved.status, 'terminado'); assert.equal(saved.notified, true) }
   })
   await t.test('actualiza otra sesión mediante el canal de eventos real', async () => {
     const controller = new AbortController()
@@ -256,7 +406,7 @@ test('flujo completo y recuperación en PostgreSQL real', async (t) => {
     }
   })
   await t.test('papelera recupera bajas sin reactivar órdenes eliminadas antes', async () => {
-    const client = await post('/customers', { fullName: 'Cliente Papelera', dni: '30123458', address: 'Pruebas 123' })
+    const client = await post('/customers', { fullName: 'Cliente Papelera', dni: '30123458', address: 'Pruebas 123', phone: '1100000058' })
     const older = await create({ customerId: client.id })
     const current = await create({ customerId: client.id })
     await request(`/orders/${older.id}`, { method: 'DELETE' })
@@ -293,6 +443,11 @@ test('flujo completo y recuperación en PostgreSQL real', async (t) => {
     assert.equal((await request(`/orders/${t.noContactOrder.id}`)).order.noContact, true)
   })
   await t.test('listas editables deduplicadas y cambios inválidos conservan el catálogo', async () => {
+    await put('/catalog/lists', { conditions: ['No se Pudo Probar Funciones Básicas', 'no se pudo probar funciones básicas', 'Sin Bandeja SIM'] })
+    assert.deepEqual((await request('/catalog/lists')).conditions.sort(), ['No se pudo probar funciones básicas', 'Sin bandeja SIM'].sort())
+    const conditionOrder = await create({ conditions: 'No se Pudo Probar Funciones Básicas' })
+    assert.equal(conditionOrder.conditions, 'No se pudo probar funciones básicas')
+    assert.equal((await put(`/orders/${conditionOrder.id}`, { conditions: 'SIN BANDEJA SIM' })).order.conditions, 'Sin bandeja SIM')
     await put('/catalog/lists', { accessories: ['Funda', ' funda ', 'Cargador'] }, { as: t.techToken, status: 403 })
     await put('/catalog/lists', { accessories: ['Funda', ' funda ', 'Cargador'] })
     const saved = await request('/catalog/lists')

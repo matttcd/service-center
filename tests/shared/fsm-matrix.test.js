@@ -17,7 +17,7 @@ describe('FSM Matrix - Matriz Completa de Transiciones (81 pares)', () => {
       case 'en_revision':
         return ['presupuesto', 'entregado', 'en_tercero']
       case 'presupuesto':
-        return ['en_reparacion', 'entregado', 'en_tercero', 'presupuesto_rechazado']
+        return ['en_reparacion', 'entregado', 'en_tercero', 'presupuesto_rechazado', 'en_revision']
       case 'presupuesto_rechazado':
         return ['entregado']
       case 'en_reparacion':
@@ -25,9 +25,12 @@ describe('FSM Matrix - Matriz Completa de Transiciones (81 pares)', () => {
       case 'falta_repuestos':
         return ['en_reparacion', 'entregado', 'en_tercero']
       case 'terminado':
-        return ['entregado', 'en_reparacion', 'en_tercero']
+        return ['entregado', 'en_reparacion', 'en_tercero', 'presupuesto', ...(!order.notified ? ['recibido'] : [])]
       case 'en_tercero':
-        return ['recibido', 'en_revision', 'presupuesto', 'en_reparacion', 'falta_repuestos', 'terminado']
+        if (!order.externalTech?.trim()) return ['en_tercero', 'recibido', 'entregado']
+        return ['recibido', 'presupuesto', 'devuelto_externo']
+      case 'devuelto_externo':
+        return ['presupuesto']
       case 'entregado':
         return ['recibido']
       default:

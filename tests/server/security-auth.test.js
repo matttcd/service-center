@@ -86,7 +86,7 @@ describe('Security - Sanitización de Datos de Usuario (publicUser)', () => {
 
     expect(publicData.id).toBe('usr-123')
     expect(publicData.name).toBe('Técnico Taller')
-    expect(publicData.email).toBe('tech@local.com')
+    expect(publicData).not.toHaveProperty('email')
     expect(publicData.role).toBe('tecnico')
     expect(publicData.active).toBe(true)
 

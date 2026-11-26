@@ -87,12 +87,11 @@ try {
   }
   await button('Samsung')
   await page.waitForFunction(() => {
-    const label = [...document.querySelectorAll('label')].find((node) => node.textContent === 'Modelo *')
-    return label && [...label.parentElement.querySelectorAll('button')].some((node) => node.textContent.trim() !== 'Otro')
+    const group = document.querySelector('[data-intake-field="model"]')
+    return group && [...group.querySelectorAll('button')].some((node) => node.textContent.trim() !== 'Otro')
   })
   await page.evaluate(() => {
-    const label = [...document.querySelectorAll('label')].find((node) => node.textContent === 'Modelo *')
-    const choices = [...label.parentElement.querySelectorAll('button')]
+    const choices = [...document.querySelectorAll('[data-intake-field="model"] button')]
     choices.find((node) => node.textContent.trim() !== 'Otro').click()
     const simple = [...document.querySelectorAll('label')].find((node) => node.textContent.includes('Servicio simple'))
     simple.querySelector('input').click()
@@ -100,7 +99,9 @@ try {
   await page.type('input[placeholder="Costo del arreglo"]', '15000')
   await page.type('input[placeholder="0"]', '5000')
   await page.$eval('.ws-work-picker button:last-child', (node) => node.click())
-  await page.type('.ws-custom-work textarea', 'Limpieza')
+  await page.waitForSelector('input[placeholder="Buscar arreglo..."]')
+  await button('Limpieza')
+  await page.waitForFunction(() => document.querySelectorAll('[role=dialog]').length === 1)
   const pad = await page.$('svg[aria-label="Patrón de desbloqueo"]')
   await pad.scrollIntoView()
   const rect = await pad.boundingBox()

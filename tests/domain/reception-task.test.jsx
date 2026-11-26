@@ -11,6 +11,11 @@ const getDraft = (order, patch = {}) => ({ ...RECEPTION_DRAFT, price: order.pric
 const render = (order, role = 'recepcion', patch = {}, customer = state.customers.find((c) => c.id === order.customerId)) => renderToStaticMarkup(<ReceptionWorkspace order={order} customer={customer} role={role} users={state.users} draft={getDraft(order, patch)} setDraft={() => {}} onAction={() => {}} onExtra={() => {}} onBack={() => {}} />)
 
 describe('Ficha informativa y tareas en ventana de Recepción', () => {
+  it('formatea también el cargo de revisión o retiro de la demostración', () => {
+    const order = { ...getOrder('OS1035'), status: 'presupuesto', notified: true, confirmed: false }
+    const html = renderToStaticMarkup(<ReceptionTaskForm order={order} draft={getDraft(order, { response: 'reject', charge: '3500.50' })} setDraft={() => {}} onAction={() => {}} onClose={() => {}} />)
+    expect(html).toContain('value="3.500,50"')
+  })
   it.each([
     ['OS1038', {}, ['Presupuesto a definir', 'Seña $ 0', 'Saldo —']],
     ['OS1035', {}, ['Presupuesto $ 45.000', 'Seña $ 0', 'Saldo $ 45.000']],
@@ -80,8 +85,8 @@ describe('Ficha informativa y tareas en ventana de Recepción', () => {
   })
   it('muestra todos los datos de cliente guardados, con campos vacíos explícitos', () => {
     const order = getOrder('OS1038'), customer = state.customers.find((c) => c.id === order.customerId), html = render(order)
-    for (const value of [customer.name, customer.dni, customer.phone, customer.phone2, customer.phone3, customer.email, customer.address]) expect(html.split(value)).toHaveLength(2)
-    for (const label of ['DNI', 'Teléfono', 'Teléfono 2', 'Teléfono 3', 'Correo', 'Domicilio', 'Tipo de dispositivo', 'Tipo de ingreso', 'Ingreso', 'Recibió', 'Técnico', 'Contraseña o PIN', 'Estado del equipo', 'Accesorios', 'Aviso al cliente', 'Respuesta']) expect(html).toMatch(new RegExp(`<dt[^>]*>(?:<svg[\\s\\S]*?</svg>)?${label}</dt>`))
+    for (const value of [customer.name, customer.dni, customer.phone, customer.phone2, customer.phone3, customer.address]) expect(html.split(value)).toHaveLength(2)
+    for (const label of ['DNI', 'Teléfono', 'Teléfono 2', 'Teléfono 3', 'Domicilio', 'Tipo de dispositivo', 'Tipo de ingreso', 'Ingreso', 'Recibió', 'Técnico', 'Contraseña o PIN', 'Estado del equipo', 'Accesorios', 'Aviso al cliente', 'Respuesta']) expect(html).toMatch(new RegExp(`<dt[^>]*>(?:<svg[\\s\\S]*?</svg>)?${label}</dt>`))
     expect(render(order, 'recepcion', {}, { name: 'Cliente nuevo', phone: order.phone })).toContain('—')
     expect(render({ ...order, noPin: true, access: '' })).toContain('Sin bloqueo')
     expect(render({ ...order, noPin: true, access: '' })).not.toContain('Sin contraseña informada')
@@ -132,7 +137,7 @@ describe('Ficha informativa y tareas en ventana de Recepción', () => {
   })
   it('consulta el cliente vigente y conserva DNI y teléfonos al editar otros datos', () => {
     const order = getOrder('OS1038'), customer = state.customers.find((c) => c.id === order.customerId)
-    const updated = applySystemAction(state, 'customer', { id: customer.id, name: 'Marcos actualizado', phone: customer.phone, email: customer.email, address: 'Dirección actualizada' }, 'recepcion')
+    const updated = applySystemAction(state, 'customer', { id: customer.id, name: 'Marcos actualizado', phone: customer.phone, address: 'Dirección actualizada' }, 'recepcion')
     const saved = updated.customers.find((c) => c.id === customer.id)
     expect(saved).toMatchObject({ dni: customer.dni, phone2: customer.phone2, phone3: customer.phone3 })
     const html = render(order, 'recepcion', {}, saved)

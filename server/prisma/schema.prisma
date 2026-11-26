@@ -30,6 +30,7 @@ model User {
   historyEntries  OrderHistory[]
   noteEntries     OrderNote[]
   sparePartEntries OrderSparePart[]
+  photoEntries OrderPhoto[]
 }
 
 // ---------- Clientes ----------
@@ -68,9 +69,13 @@ model Order {
   pattern         Int[]
   diagnosisType   String   @default("visible")
   isSimpleService Boolean  @default(false)
+  isLegacy        Boolean  @default(false)
+  previousReceivedOn String?
+  previousOrderNumber String?
   issue           String   @default("")
   fix             String   @default("")
   price           Float    @default(0)
+  budgetDestination String @default("taller")
   advance         Float    @default(0)
   status          String   @default("recibido")
   technicianNotes String   @default("")
@@ -110,11 +115,33 @@ model Order {
   history     OrderHistory[]
   notes       OrderNote[]
   spareParts  OrderSparePart[]
+  photos      OrderPhoto[]
+  partsRequests OrderPartsRequest[]
 
   @@index([deletedAt, status])
   @@index([customerId])
   @@index([createdAt])
   @@index([brand, model])
+}
+
+model OrderPhoto {
+  id          String   @id @default(uuid())
+  orderId     String
+  by          String?
+  byName      String   @default("")
+  at          DateTime @default(now())
+  description String   @default("")
+  hash        String
+  image       Bytes
+  thumbnail   Bytes
+  width       Int
+  height      Int
+  size        Int
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user  User? @relation(fields: [by], references: [id], onDelete: SetNull)
+
+  @@index([orderId, at])
 }
 
 model OrderHistory {
@@ -154,11 +181,82 @@ model OrderSparePart {
   by       String?
   byName   String   @default("")
   at       DateTime @default(now())
+  orderedQty Int @default(0)
+  receivedQty Int @default(0)
+  localQty Int @default(0)
+  handedQty Int @default(0)
+  archived Boolean @default(false)
+  movements SparePartMovement[]
 
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
   user  User? @relation(fields: [by], references: [id])
 
   @@index([orderId])
+}
+
+model OrderPartsRequest {
+  id String @id
+  orderId String
+  userId String
+  fingerprint String
+  at DateTime @default(now())
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+model SparePartMovement {
+  id String @id
+  partId String
+  kind String
+  quantity Int
+  by String
+  byName String
+  recipientId String?
+  recipientName String?
+  reversesId String? @unique
+  imported Boolean @default(false)
+  at DateTime @default(now())
+  part OrderSparePart @relation(fields: [partId], references: [id], onDelete: Cascade)
+  @@index([partId, at])
+}
+
+model ReceptionTask {
+  id String @id
+  orderId String
+  kind String
+  revision String
+  title String
+  active Boolean @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([active, orderId])
+}
+
+model ReceptionTaskRead {
+  taskId String
+  userId String
+  readAt DateTime @default(now())
+  @@id([taskId, userId])
+}
+
+model PushSubscription {
+  id String @id @default(uuid())
+  endpoint String @unique
+  userId String
+  authVersion String
+  subscription Json
+  createdAt DateTime @default(now())
+  @@index([userId])
+}
+
+model PushDelivery {
+  id String @id @default(uuid())
+  taskId String
+  subscriptionId String
+  attempts Int @default(0)
+  nextAttemptAt DateTime @default(now())
+  done Boolean @default(false)
+  @@unique([taskId, subscriptionId])
+  @@index([done, nextAttemptAt])
 }
 
 // ---------- Catálogo ----------

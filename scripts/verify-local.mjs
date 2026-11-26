@@ -20,17 +20,37 @@ const pgPort = await new Promise((resolve, reject) => {
   socket.listen(0, '127.0.0.1', () => { const port = socket.address().port; socket.close(() => resolve(port)) })
 })
 const pgPassword = randomBytes(24).toString('hex')
+let pgLog = ''
 const database = new EmbeddedPostgres({
   databaseDir: path.join(temporary, 'postgres'), user: 'verify', password: pgPassword,
   port: pgPort, persistent: true, authMethod: 'scram-sha-256',
   initdbFlags: ['--encoding=UTF8', '--locale=C'], postgresFlags: ['-h', '127.0.0.1'],
-  onLog: () => {}, onError: (message) => console.error(String(message)),
+  onLog: message => { pgLog = (pgLog + String(message)).slice(-12000) }, onError: (message) => console.error(String(message)),
 })
 const platform = process.platform === 'win32' ? 'windows' : process.platform
 const { pg_ctl: pgCtl } = await import(`@embedded-postgres/${platform}-${process.arch}`)
+let windowsPgStarted = false
+if (process.platform === 'win32') {
+  database.start = async () => {
+    // pg_ctl drops the administrator token on Windows; launching postgres directly cannot start it.
+    await run(pgCtl, ['-D', path.join(temporary, 'postgres'), '-l', path.join(temporary, 'postgres.log'), '-o', `-p ${pgPort} -h 127.0.0.1`, 'start', '-w'], process.env)
+    windowsPgStarted = true
+  }
+  database.createDatabase = async name => {
+    if (!windowsPgStarted) throw new Error('El cluster de pruebas no está iniciado.')
+    const client = database.getPgClient('postgres', '127.0.0.1')
+    await client.connect()
+    try { await client.query(`CREATE DATABASE ${client.escapeIdentifier(name)}`) } finally { await client.end() }
+  }
+}
 // pg_ctl cierra solo este cluster y funciona también en entornos donde taskkill
 // está restringido. Evita dejar procesos de prueba al cerrar el wrapper.
 database.stop = async () => {
+  if (windowsPgStarted) {
+    await run(pgCtl, ['-D', path.join(temporary, 'postgres'), 'stop', '-m', 'fast', '-w', '-t', '15'], process.env)
+    windowsPgStarted = false
+    return
+  }
   const child = database.process
   if (!child || child.exitCode !== null || child.signalCode !== null) { database.process = undefined; return }
   const closed = once(child, 'exit')
@@ -97,6 +117,12 @@ try {
   await startServer(env)
   console.log('Migraciones y arranque de producción correctos. Ejecutando circuito completo…')
   await run(process.execPath, ['--test', 'tests/integration/workflow.mjs'], { ...env, VERIFY_URL: 'http://127.0.0.1:8181' })
+  if (process.argv.includes('--external-return')) {
+    const returnEnv = { ...env, VERIFY_URL: 'http://127.0.0.1:8181', VERIFY_ADMIN_PASSWORD: 'Verification-admin-2026' }
+    await run(process.execPath, ['tests/integration/external-return-api.mjs'], returnEnv)
+    await run(process.execPath, ['tests/integration/external-return-browser.mjs'], returnEnv)
+  }
+  if (!process.argv.includes('--reception')) await run(process.execPath, ['tests/integration/order-photos.mjs', '--browser', '--large-backup'], { ...env, VERIFY_URL: 'http://127.0.0.1:8181' })
   await stopServer()
   await database.createDatabase('service_center_verify_legacy')
   const legacyEnv = { ...env, DATABASE_URL: env.DATABASE_URL.replace('/service_center_verify', '/service_center_verify_legacy') }
@@ -107,6 +133,8 @@ try {
     await legacy.query('INSERT INTO "Customer" (id, "fullName") VALUES ($1, $2)', ['legacy-customer', 'Cliente anterior'])
     await legacy.query('INSERT INTO "Order" (id, "orderNumber", "customerId", brand, model, pin, pattern, price, advance) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)', ['legacy-order', 'OS0001', 'legacy-customer', 'Samsung', 'A15', '1234', [0, 1, 2], 15000, 5000])
     await legacy.query('INSERT INTO "User" (id, name, email, password, role, active) VALUES ($1,$2,$3,$4,$5,$6)', ['legacy-admin', 'Admin anterior', 'admin@local.com', bcrypt.hashSync('Legacy-verification-2026', 4), 'admin', true])
+    await legacy.query('UPDATE "Order" SET status = $1 WHERE id = $2', ['falta_repuestos', 'legacy-order'])
+    await legacy.query('INSERT INTO "OrderSparePart" (id, "orderId", name, quantity, status) VALUES ($1,$2,$3,$4,$5)', ['legacy-part', 'legacy-order', 'Batería', 1, 'recibido'])
     await legacy.query(`INSERT INTO "CatalogModel" (id, brand, name, "deviceType", usage) VALUES
       ('legacy-tablet', 'Samsung', 'Galaxy Tab S9', 'Celular', 7),
       ('existing-tablet', 'Samsung', 'Galaxy Tab S9', 'Tablet', 3),
@@ -117,11 +145,12 @@ try {
     await startServer(legacyEnv)
     const migration = await legacy.query('SELECT COUNT(*) FROM "_prisma_migrations" WHERE finished_at IS NOT NULL')
     const customer = await legacy.query('SELECT "fullName" FROM "Customer" WHERE id = $1', ['legacy-customer'])
-    if (Number(migration.rows[0].count) !== 3 || customer.rows[0]?.fullName !== 'Cliente anterior') throw new Error('La adopción de la base anterior no conservó los datos.')
+    const migrationCount = fs.readdirSync(path.join(root, 'server/prisma/migrations'), { withFileTypes: true }).filter(entry => entry.isDirectory()).length
+    if (Number(migration.rows[0].count) !== migrationCount || customer.rows[0]?.fullName !== 'Cliente anterior') throw new Error('La adopción de la base anterior no conservó los datos.')
     const preserved = (await legacy.query('SELECT pin, pattern, price, advance, "acceptedAt", "rejectedCharge", "noContact" FROM "Order" WHERE id = $1', ['legacy-order'])).rows[0]
     if (preserved.pin !== '1234' || preserved.price !== 15000 || preserved.advance !== 5000 || JSON.stringify(preserved.pattern) !== '[0,1,2]' || preserved.acceptedAt !== null || preserved.rejectedCharge !== null || preserved.noContact !== false) throw new Error('La migración alteró una orden anterior.')
     console.log('✓ Adopción de base anterior creada con db push: migración registrada y cliente conservado.')
-    const login = await fetch('http://127.0.0.1:8181/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'admin@local.com', password: 'Legacy-verification-2026' }) }).then((response) => response.json())
+    const login = await fetch('http://127.0.0.1:8181/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ profileId: 'legacy-admin', password: 'Legacy-verification-2026' }) }).then((response) => response.json())
     const restored = await fetch(`http://127.0.0.1:8181/api/backups/${oldBackupName}/restore`, { method: 'POST', headers: { Authorization: `Bearer ${login.token}` } })
     if (!restored.ok) throw new Error(`Falló restauración de copia anterior: ${JSON.stringify(await restored.json())}`)
     const afterRestore = (await legacy.query('SELECT pin, price, "acceptedAt", "rejectedCharge", "noContact" FROM "Order" WHERE id = $1', ['legacy-order'])).rows[0]
@@ -131,8 +160,40 @@ try {
     if (tablet.length !== 1 || tablet[0].id !== 'existing-tablet' || tablet[0].deviceType !== 'Tablet' || tablet[0].usage !== 10 || notebook.deviceType !== 'Notebook / PC' || notebook.usage !== 2) throw new Error('La corrección del catálogo no conservó los usos.')
     console.log('✓ Categorías del catálogo corregidas sin perder usos ni modificar órdenes.')
     console.log('✓ Restauración cifrada de un esquema anterior: migraciones aplicadas y datos conservados.')
+    const imported = (await legacy.query('SELECT * FROM "SparePartMovement" WHERE "partId" = $1', ['legacy-part'])).rows
+    if (imported.length !== 2 || imported.some(row => !row.imported || row.by !== 'migration')) throw new Error('Los saldos anteriores no quedaron identificados como importados.')
+    for (const kind of ['llegada', 'pedido']) {
+      const source = imported.find(row => row.kind === kind)
+      const correction = await fetch('http://127.0.0.1:8181/api/orders/legacy-order/parts/legacy-part/movements', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${login.token}` }, body: JSON.stringify({ id: randomBytes(16).toString('hex').replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/, '$1-$2-$3-$4-$5'), kind, quantity: -1, reversesId: source.id }) })
+      if (correction.status !== 400) throw new Error('El flujo nuevo no debe modificar movimientos antiguos de proveedor.')
+    }
+    await legacy.query('BEGIN')
+    try {
+      await legacy.query('UPDATE "OrderSparePart" SET "orderedQty" = 0, "receivedQty" = 0, "localQty" = 0, "handedQty" = quantity WHERE id = $1', ['legacy-part'])
+      let overDeliveryRejected = false
+      try { await legacy.query('UPDATE "OrderSparePart" SET "handedQty" = quantity + 1 WHERE id = $1', ['legacy-part']) }
+      catch (error) { if (error.code !== '23514') throw error; overDeliveryRejected = true }
+      if (!overDeliveryRejected) throw new Error('La base permitió entregar más repuestos de los solicitados.')
+    } finally { await legacy.query('ROLLBACK') }
+    const historical = (await legacy.query('SELECT "orderedQty", "receivedQty", "handedQty" FROM "OrderSparePart" WHERE id = $1', ['legacy-part'])).rows[0]
+    if (historical.orderedQty !== 1 || historical.receivedQty !== 1 || historical.handedQty !== 0) throw new Error('Se alteraron los saldos históricos del repuesto.')
+    console.log('✓ Repuestos anteriores conservados. La restricción SQL permite entrega directa y bloquea sobreentregas; comprobación revertida.')
+    const legacyHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${login.token}` }
+    const rename = await fetch('http://127.0.0.1:8181/api/orders/legacy-order/parts/legacy-part', { method: 'PUT', headers: legacyHeaders, body: JSON.stringify({ name: 'Pantalla' }) })
+    if (rename.status !== 409) throw new Error('Se permitió cambiar el nombre de un repuesto con historial anterior.')
+    const archived = await fetch('http://127.0.0.1:8181/api/orders/legacy-order/parts/legacy-part', { method: 'DELETE', headers: legacyHeaders })
+    if (!archived.ok) throw new Error('No se pudo retirar la solicitud antigua conservando su historial.')
+    const retainedPart = (await archived.json()).order.sparePartsLog.find(part => part.id === 'legacy-part')
+    if (!retainedPart?.archived || retainedPart.name !== 'Batería' || retainedPart.movements.length !== 2) throw new Error('El historial del repuesto archivado dejó de estar disponible en la orden.')
+    console.log('✓ El nombre histórico no se modifica y la solicitud retirada conserva sus movimientos en la orden.')
 
   } finally { await legacy.end() }
+  if (process.argv.includes('--reception')) {
+    await stopServer()
+    await database.createDatabase('service_center_verify_reception')
+    await startServer({ ...env, DATABASE_URL: env.DATABASE_URL.replace('/service_center_verify', '/service_center_verify_reception') })
+    await run(process.execPath, ['tests/integration/reception-parts-browser.mjs'], { ...env, VERIFY_URL: 'http://127.0.0.1:8181' })
+  }
   if (process.argv.includes('--ui')) {
     await stopServer()
     await database.createDatabase('service_center_verify_ui')
@@ -154,8 +215,9 @@ try {
   }
   console.log('Verificación real completada. Base y procesos descartables se cerrarán ahora.')
 } catch (err) {
-  console.error(err.message)
-  if (serverLog && !err.message.includes(serverLog)) console.error(serverLog.slice(-12000))
+  const message = err?.message || pgLog || String(err)
+  console.error(message)
+  if (serverLog && !message.includes(serverLog)) console.error(serverLog.slice(-12000))
   process.exitCode = 1
   if (process.argv.includes('--keep-open') && server?.exitCode === null) {
     console.error('La prueba falló; se conserva únicamente el entorno aislado en http://127.0.0.1:8181 para revisar. Ctrl+C lo cierra.')

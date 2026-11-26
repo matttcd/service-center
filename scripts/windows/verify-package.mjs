@@ -57,9 +57,9 @@ const settings = {
   SERVICE_CONTROL_PIPE: `\\\\.\\pipe\\ServiceCenterVerify-${randomBytes(8).toString('hex')}`, SERVICE_CONTROL_TOKEN: randomBytes(32).toString('hex'),
   VERIFICATION_INSTANCE: 'service-center-isolated-tests', INSTANCE_ID: randomBytes(16).toString('hex'), APP_VERSION: build.version,
 }
-let postgres, server, gateway
+let postgres, pgData, server, gateway
 for (const key of Object.keys(settings)) delete hostEnv[key]
-let serverLog = '', pgLog = '', gatewayLog = ''
+let serverLog = '', gatewayLog = ''
 const pgEnv = { ...hostEnv, PGHOST: '127.0.0.1', PGPORT: String(pgPort), PGUSER: 'sc_admin', PGPASSWORD: adminPassword, PGDATABASE: 'postgres' }
 function run(file, args, env = hostEnv) {
   return new Promise((resolve, reject) => {
@@ -102,23 +102,24 @@ try {
   })
   const pwFile = path.join(temporary, 'init-password')
   fs.writeFileSync(pwFile, adminPassword)
-  const pgData = path.join(temporary, 'postgres')
+  pgData = path.join(temporary, 'postgres')
   execFileSync(path.join(pgBin, 'initdb.exe'), ['-D', pgData, '-U', 'sc_admin', '--encoding=UTF8', '--locale=C', '--auth=scram-sha-256', `--pwfile=${pwFile}`], { env: hostEnv, windowsHide: true, stdio: 'pipe' })
   fs.unlinkSync(pwFile)
-  postgres = spawn(path.join(pgBin, 'postgres.exe'), ['-D', pgData, '-p', String(pgPort), '-h', '127.0.0.1'], { env: hostEnv, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
-  postgres.stderr.on('data', (chunk) => { pgLog += chunk })
-  for (let n = 0; n < 90 && !pgLog.includes('ready to accept connections'); n++) await delay(500)
-  assert.ok(pgLog.includes('ready to accept connections'), pgLog)
+  execFileSync(path.join(pgBin, 'pg_ctl.exe'), ['-D', pgData, '-l', path.join(temporary, 'postgres.log'), '-o', `-p ${pgPort} -h 127.0.0.1`, 'start', '-w'], { env: hostEnv, windowsHide: true, stdio: 'inherit' })
+  postgres = true
   execFileSync(path.join(pgBin, 'psql.exe'), ['-v', 'ON_ERROR_STOP=1'], { env: pgEnv, input: `CREATE ROLE service_center LOGIN PASSWORD '${password}'; CREATE DATABASE service_center_verify OWNER service_center; CREATE DATABASE service_center_verify_ui OWNER service_center; CREATE DATABASE service_center_verify_restore OWNER service_center; CREATE DATABASE service_center_verify_upgrade OWNER service_center;`, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
   await startServer()
   console.log('✓ Node y PostgreSQL empaquetados, usuario de base sin superusuario y PATH sin Python/Node globales.')
+  if (!process.argv.includes('--browser-only')) {
   control('maintenance')
   assert.equal((await fetch('http://127.0.0.1:8181/api/bootstrap')).status, 503)
   control('resume')
   assert.equal((await fetch('http://127.0.0.1:8181/api/bootstrap')).status, 401)
   console.log('✓ Control local de mantenimiento y reanudación del servicio.')
   await run(bundledNode, ['--test', 'tests/integration/workflow.mjs'], { ...hostEnv, VERIFY_URL: 'http://127.0.0.1:8181' })
-  const login = await fetch('http://127.0.0.1:8181/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'admin@local.com', password: 'Verification-admin-2026' }) }).then((r) => r.json())
+  await run(bundledNode, ['tests/integration/order-photos.mjs', '--browser', '--large-backup'], { ...hostEnv, VERIFY_URL: 'http://127.0.0.1:8181', VERIFY_RELEASE_DIR: payload })
+  const adminProfile = (await fetch('http://127.0.0.1:8181/api/auth/profiles').then(response => response.json())).profiles.find(profile => profile.role === 'admin')
+  const login = await fetch('http://127.0.0.1:8181/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ profileId: adminProfile.id, password: 'Verification-admin-2026' }) }).then((r) => r.json())
   const headers = { Authorization: `Bearer ${login.token}` }
   const printers = await fetch('http://127.0.0.1:8181/api/printing/config', { headers }).then((r) => r.json())
   assert.equal(printers.transport, 'windows')
@@ -175,18 +176,36 @@ try {
     VALUES ('upgrade-order', 'OS0001', 'upgrade-customer', 'Samsung', 'A15', '1234', ARRAY[0,1,2], 15000, 5000);`)
   const originalConfig = fs.readFileSync(envFile)
   await startServer('service_center_verify_upgrade')
-  const upgraded = JSON.parse(sql(`SELECT row_to_json(o) FROM (SELECT pin, pattern, price, advance, "acceptedAt", "rejectedCharge", "rejectedAt", "rejectedBy" FROM "Order" WHERE id='upgrade-order') o;`))
-  assert.deepEqual(upgraded, { pin: '1234', pattern: [0, 1, 2], price: 15000, advance: 5000, acceptedAt: null, rejectedCharge: null, rejectedAt: null, rejectedBy: null })
-  assert.equal(sql('SELECT count(*) FROM "_prisma_migrations" WHERE finished_at IS NOT NULL;'), '3')
+  const upgraded = JSON.parse(sql(`SELECT row_to_json(o) FROM (SELECT pin, pattern, price, advance, "acceptedAt", "rejectedCharge", "rejectedAt", "rejectedBy", "isLegacy", "previousReceivedOn", "previousOrderNumber" FROM "Order" WHERE id='upgrade-order') o;`))
+  assert.deepEqual(upgraded, { pin: '1234', pattern: [0, 1, 2], price: 15000, advance: 5000, acceptedAt: null, rejectedCharge: null, rejectedAt: null, rejectedBy: null, isLegacy: false, previousReceivedOn: null, previousOrderNumber: null })
+  const migrationCount = fs.readdirSync(path.join(payload, 'server/prisma/migrations'), { withFileTypes: true }).filter(entry => entry.isDirectory()).length
+  assert.equal(sql('SELECT count(*) FROM "_prisma_migrations" WHERE finished_at IS NOT NULL;'), String(migrationCount))
   const originalSettings = JSON.parse(originalConfig)
   const upgradedSettings = JSON.parse(fs.readFileSync(envFile))
   delete originalSettings.DATABASE_URL; delete upgradedSettings.DATABASE_URL
   assert.deepEqual(upgradedSettings, originalSettings, 'La migración no debe modificar claves ni configuración.')
   console.log('✓ Actualización de esquema 1.1.4: PIN, patrón, presupuesto y seña conservados; fechas y cargos nuevos vacíos.')
+  sql(`INSERT INTO "Order" (id, "orderNumber", "customerId", brand, model, status, "externalReturnAt", "warrantyReturn", "assignedTo", price, advance) VALUES
+    ('external-pending', 'MIG-1', 'upgrade-customer', 'Samsung', 'A10', 'recibido', NOW(), false, NULL, 12000, 2000),
+    ('external-warranty', 'MIG-2', 'upgrade-customer', 'Samsung', 'A10', 'recibido', NOW(), true, NULL, 12000, 2000),
+    ('external-assigned', 'MIG-3', 'upgrade-customer', 'Samsung', 'A10', 'recibido', NOW(), false, (SELECT id FROM "User" LIMIT 1), 12000, 2000),
+    ('external-handled', 'MIG-4', 'upgrade-customer', 'Samsung', 'A10', 'recibido', NOW(), false, NULL, 12000, 2000);
+    INSERT INTO "OrderHistory" (id, "orderId", status, at, note) SELECT 'history-' || id, id, 'recibido', NOW(), CASE WHEN id='external-handled' THEN 'Asignado a sin técnico' ELSE 'Equipo devuelto por Laboratorio' END FROM "Order" WHERE id LIKE 'external-%';`)
+  const externalMigration = fs.readFileSync(path.join(payload, 'server/prisma/migrations/20261120010000_external_return_reception/migration.sql'), 'utf8')
+  sql(externalMigration)
+  const externalRows = JSON.parse(sql(`SELECT json_agg(o ORDER BY id) FROM (SELECT id, status, price, advance FROM "Order" WHERE id LIKE 'external-%') o;`))
+  for (const row of externalRows) assert.deepEqual(row, { id: row.id, status: row.id === 'external-pending' ? 'devuelto_externo' : 'recibido', price: 12000, advance: 2000 })
+  sql(externalMigration)
+  assert.equal(sql(`SELECT count(*) FROM "OrderHistory" WHERE "orderId"='external-pending';`), '2', 'La conversión conserva el historial y no duplica entradas al repetirse.')
+  console.log('✓ Regresos antiguos: solo pasa a recepción el regreso pendiente; garantías, asignaciones, trabajo posterior, importes e historial conservados.')
+  }
   await stopServer()
   await startServer('service_center_verify_ui')
   // Headless shell genera los PDF del servidor; el cliente necesita un navegador con visor PDF.
-  for (const test of ['browser', 'workspace-browser', 'polish-browser', 'technician-browser', 'response-browser', 'mobile-browser', 'workspace-ux-browser', 'intake-browser', 'appearance-browser', 'account-print-browser']) {
+  const browserTests = ['browser', 'workspace-browser', 'polish-browser', 'technician-browser', 'response-browser', 'mobile-browser', 'workspace-ux-browser', 'intake-browser', 'legacy-order-browser', 'external-return-browser', 'appearance-browser', 'account-print-browser']
+  const selectedTests = process.argv.find(arg => arg.startsWith('--browser-tests='))?.slice('--browser-tests='.length).split(',') || browserTests
+  assert.ok(selectedTests.every(test => [...browserTests, 'reception-parts-browser'].includes(test)), 'Prueba de navegador desconocida.')
+  for (const test of selectedTests) {
     await run(bundledNode, [`tests/integration/${test}.mjs`], { ...hostEnv, VERIFY_URL: 'http://127.0.0.1:8181', PUPPETEER_EXECUTABLE_PATH: process.env.SC_BROWSER || 'C:/Program Files/Google/Chrome/Application/chrome.exe' })
   }
   const caddyConfig = path.join(temporary, 'Caddyfile')
@@ -222,7 +241,7 @@ try {
 } finally {
   if (gateway && gateway.exitCode === null && gateway.signalCode === null) { const closed = once(gateway, 'exit'); gateway.kill('SIGTERM'); await closed }
   await stopServer()
-  if (postgres && postgres.exitCode === null && postgres.signalCode === null) { const closed = once(postgres, 'exit'); postgres.kill('SIGTERM'); await closed }
+  if (postgres) execFileSync(path.join(pgBin, 'pg_ctl.exe'), ['-D', pgData, 'stop', '-m', 'fast', '-w', '-t', '15'], { env: hostEnv, windowsHide: true, stdio: 'inherit' })
   const resolved = path.resolve(temporary)
   if (path.dirname(resolved) === path.join(root, 'tools') && path.basename(resolved).startsWith('windows-verify-')) fs.rmSync(resolved, { recursive: true, force: true })
 }

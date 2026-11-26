@@ -1,21 +1,23 @@
 // ============================================
 // Layout: estructura general con sidebar y contenido
 // ============================================
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNotify } from '../context/notifications.js'
 import { Outlet } from 'react-router-dom'
 import { Menu } from 'lucide-react'
 import Sidebar from './Sidebar.jsx'
-import DashboardSkeleton from './DashboardSkeleton.jsx'
+import LoadingSpinner from './LoadingSpinner.jsx'
 import ChangePasswordModal from './ChangePasswordModal.jsx'
 import { useData } from '../context/DataContext.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { BRAND_NAME } from '../utils/brand.js'
 import logoUrl from '../assets/gringologo-modified.png'
 import { WorkspaceProvider } from '../context/WorkspaceContext.jsx'
+import ReceptionNotifications from './ReceptionNotifications.jsx'
 
 export default function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const menuButton = useRef(null)
   const { loading, dataError, refresh } = useData()
   const { currentUser, clearMustChangePassword } = useAuth()
   const notifyError = useNotify('error')
@@ -27,14 +29,18 @@ export default function Layout() {
 
   return (
     <WorkspaceProvider key={currentUser?.id}><div className="min-h-screen">
-      <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+      <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} openerRef={menuButton} />
+      <ReceptionNotifications />
 
       {/* Barra superior en móvil */}
-      <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-slate-200 bg-white/80 px-4 py-3 backdrop-blur dark:border-slate-800 dark:bg-slate-900/80 lg:hidden">
+      <header data-mobile-header className="sticky top-0 z-20 flex items-center gap-3 border-b border-slate-200 bg-white/80 px-4 py-3 backdrop-blur dark:border-slate-800 dark:bg-slate-900/80 lg:hidden">
         <button
+          ref={menuButton}
           onClick={() => setSidebarOpen(true)}
           className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
           aria-label="Abrir menú"
+          aria-expanded={sidebarOpen}
+          aria-controls="sc-navigation"
         >
           <Menu size={20} />
         </button>
@@ -48,7 +54,7 @@ export default function Layout() {
       <main className="sc-main">
         <div className="sc-page">
           {loading ? (
-            <DashboardSkeleton />
+            <LoadingSpinner />
           ) : (
             <div className="sc-content animate-fade-in">
               <Outlet />

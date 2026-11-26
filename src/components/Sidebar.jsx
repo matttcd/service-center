@@ -38,7 +38,7 @@ function RoleIcon({ role }) {
   return <Shield size={12} />
 }
 
-export default function Sidebar({ open, onClose }) {
+export default function Sidebar({ open, onClose, openerRef }) {
   const { currentUser, logout } = useAuth()
   const { users } = useData()
   const role = currentUser?.role
@@ -51,7 +51,53 @@ export default function Sidebar({ open, onClose }) {
   const [switchTarget, setSwitchTarget] = useState(null)
   const [pendingNavigation, setPendingNavigation] = useState(null)
   const menuRef = useRef(null)
+  const navigation = useRef(null)
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
+  const [desktop, setDesktop] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width:1024px)').matches)
+  const profileMenuOpen = useRef(menuOpen)
+  profileMenuOpen.current = menuOpen
   const profilesRequest = useRef(0)
+
+  useEffect(() => {
+    const media = window.matchMedia('(min-width:1024px)')
+    const resize = () => {
+      setDesktop(media.matches)
+      if (media.matches) closeRef.current()
+    }
+    media.addEventListener('change', resize)
+    return () => media.removeEventListener('change', resize)
+  }, [])
+
+  useEffect(() => {
+    if (!open || desktop) return
+    const panel = navigation.current
+    const opener = openerRef?.current || document.activeElement
+    const background = [...document.querySelectorAll('.sc-main,[data-mobile-header]')].map(node => ({ node, inert: node.inert }))
+    background.forEach(({ node }) => { node.inert = true })
+    const focusable = () => [...panel.querySelectorAll('button:not(:disabled),a[href],input:not(:disabled),[tabindex="0"]')]
+      .filter(node => node.getClientRects().length && !node.closest('[inert]'))
+    ;(panel.querySelector('nav [aria-current="page"]') || panel.querySelector('nav a') || focusable()[0])?.focus({ preventScroll: true })
+    const keyboard = event => {
+      // Los diálogos y el selector de perfiles administran su propio foco y Escape.
+      if (document.querySelector('[role="dialog"]') || event.key === 'Escape' && profileMenuOpen.current) return
+      if (event.key === 'Escape') {
+        event.preventDefault(); event.stopPropagation(); closeRef.current()
+      } else if (event.key === 'Tab') {
+        const nodes = focusable()
+        if (!nodes.length) { event.preventDefault(); panel.focus(); return }
+        const outside = !panel.contains(document.activeElement)
+        if (event.shiftKey && (outside || document.activeElement === nodes[0])) { event.preventDefault(); nodes.at(-1).focus() }
+        else if (!event.shiftKey && (outside || document.activeElement === nodes.at(-1))) { event.preventDefault(); nodes[0].focus() }
+      }
+    }
+    window.addEventListener('keydown', keyboard)
+    return () => {
+      window.removeEventListener('keydown', keyboard)
+      background.forEach(({ node, inert }) => { node.inert = inert })
+      if (!document.querySelector('[role="dialog"]') && opener?.isConnected && opener.getClientRects().length) opener.focus({ preventScroll: true })
+    }
+  }, [open, desktop, openerRef])
 
   const loadProfiles = async () => {
     const request = ++profilesRequest.current
@@ -114,7 +160,7 @@ export default function Sidebar({ open, onClose }) {
       { to: '/ordenes', label: 'Órdenes', icon: ClipboardList },
       ...(!isTech || isAdmin ? [{ to: '/clientes', label: 'Clientes', icon: Users }] : []),
       { to: '/actividad', label: 'Actividad', icon: History },
-      ...(isAdmin ? [{ to: '/metricas', label: 'Métricas', icon: BarChart3 }] : []),
+      ...(isAdmin || role === 'recepcion' ? [{ to: '/metricas', label: 'Métricas', icon: BarChart3 }] : []),
     ] },
     { label: 'Administración', items: [
       ...(isAdmin ? [
@@ -137,6 +183,11 @@ export default function Sidebar({ open, onClose }) {
       )}
 
       <aside
+        id="sc-navigation"
+        ref={navigation}
+        aria-label="Navegación principal"
+        inert={!desktop && !open}
+        tabIndex={-1}
         className={`fixed inset-y-0 left-0 z-40 sc-sidebar flex flex-col border-r border-slate-200 bg-white transition-transform dark:border-slate-800 dark:bg-slate-900 lg:translate-x-0 ${
           open ? 'translate-x-0' : '-translate-x-full'
         }`}
@@ -176,7 +227,7 @@ export default function Sidebar({ open, onClose }) {
       </aside>
 
       <ProfileSwitchModal profile={switchTarget} onClose={() => setSwitchTarget(null)} />
-      <ConfirmModal open={!!pendingNavigation} onClose={() => setPendingNavigation(null)} onConfirm={pendingNavigation} title="Borradores sin guardar" message="¿Descartar los borradores y salir?" confirmLabel="Descartar y salir" cancelLabel="Volver" />
+      <ConfirmModal open={!!pendingNavigation} onClose={() => setPendingNavigation(null)} onConfirm={pendingNavigation} title="Borradores sin guardar" message="¿Descartar los borradores y salir?" confirmLabel="Descartar y salir" cancelLabel="Volver" danger />
     </>
   )
 }

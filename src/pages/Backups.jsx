@@ -11,6 +11,7 @@ import Card from '../components/Card.jsx'
 import PageHeading from '../components/PageHeading.jsx'
 import Modal from '../components/Modal.jsx'
 import EmptyState from '../components/EmptyState.jsx'
+import LoadingSpinner from '../components/LoadingSpinner.jsx'
 
 const fmtSize = (bytes) => (bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`)
 
@@ -117,13 +118,14 @@ export default function Backups() {
       {health && <Card className="p-4 text-sm text-slate-600 dark:text-slate-300">
         <p className="font-semibold text-slate-900 dark:text-white">Última copia: {health.lastSuccessAt ? fmtDate(health.lastSuccessAt) : 'todavía no hay una copia verificada'}</p>
         <p className="mt-1">{health.exportConfigured ? 'Copia adicional automática activada.' : 'El destino de copia adicional todavía no está configurado.'}</p>
+        {health.exportDirectory && <p className="mt-1 break-all">Carpeta adicional: {health.exportDirectory}</p>}
         {(health.lastError || health.exportError) && <p role="alert" className="mt-2 text-red-700 dark:text-red-300">{health.lastError || health.exportError}</p>}
         {health.lastSuccessAt && Date.now() - new Date(health.lastSuccessAt).getTime() > 36 * 3600000 && <p role="alert" className="mt-2 font-semibold text-amber-700 dark:text-amber-300">La última copia tiene más de 36 horas. Creá una copia ahora y revisá las copias automáticas.</p>}
       </Card>}
 
       {loadError && <div role="alert" className="ws-conflict"><p>{loadError}</p><button className="ws-button" onClick={load}>Reintentar</button></div>}
       {loading ? (
-        <Card className="p-6 text-center text-sm text-slate-400">Cargando copias…</Card>
+        <LoadingSpinner label="Cargando copias…" />
       ) : loadError && !backups.length ? null : backups.length === 0 ? (
         <Card>
           <EmptyState
@@ -182,7 +184,7 @@ export default function Backups() {
               <span className="flex-1">
                 ¿Seguro que querés restaurar la copia del{' '}
                 <span className="whitespace-nowrap font-semibold">{fmtDate(toRestore.mtime)}</span>? Se
-                reemplazarán las órdenes de servicio actuales. Antes de restaurar se
+                reemplazarán todos los datos del sistema, incluidos clientes, usuarios y ajustes. Antes de restaurar se
                 crea una copia de seguridad del estado actual para poder deshacer.
               </span>
             </p>

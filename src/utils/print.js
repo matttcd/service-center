@@ -7,8 +7,9 @@ import { api } from './api.js'
 
 // Imprime la orden directamente en la impresora de la PC local.
 // printer = null -> impresora por defecto del sistema.
-export async function printOrderServer(orderId, printer = null) {
-  return api(`/orders/${orderId}/print`, { method: 'POST', body: { printer } })
+export async function printOrderServer(orderId, printer = null, copies = 2, includeLabel = true) {
+  const path = orderId == null ? '/order-template' : `/orders/${orderId}`
+  return api(`${path}/print`, { method: 'POST', body: { printer, copies, includeLabel } })
 }
 
 // Lista de impresoras instaladas en la PC Windows (print_bridge).

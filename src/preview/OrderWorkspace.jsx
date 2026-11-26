@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 import OrderSheet, { Status } from './OrderSheet.jsx'
 import Modal from '../components/Modal.jsx'
+import MoneyInput from '../components/MoneyInput.jsx'
 import OrderActionsMenu from './OrderActionsMenu.jsx'
 import { TECHNICIAN, nextAction, waitingFor, charges } from './preview-model.js'
 
@@ -103,7 +104,7 @@ export default function OrderWorkspace({ order, role, technical = role === 'tecn
   }
   const primaryLabel = actionForm === 'response' ? response === 'reject' ? 'Confirmar rechazo' : 'Confirmar aprobación'
     : actionForm === 'pickup' ? 'Confirmar entrega' : action?.label
-  const priceEditor = !technical && order.status === 'presupuesto' && !order.confirmed && <div className="fp-price-editor"><label htmlFor="quote-price">Precio del presupuesto</label><div className="fp-currency-input"><span>$</span><input id="quote-price" type="number" min="0" step="0.01" value={draft.price} onChange={(e) => setDraft({ price: e.target.value })} placeholder="Ingresá el importe" /></div>
+  const priceEditor = !technical && order.status === 'presupuesto' && !order.confirmed && <div className="fp-price-editor"><label htmlFor="quote-price">Precio del presupuesto</label><div className="fp-currency-input"><span>$</span><MoneyInput id="quote-price" value={draft.price} onChange={(price) => setDraft({ price })} placeholder="Ingresá el importe" /></div>
     {order.price > 0 && Number(draft.price) !== order.price && <button className="fp-button secondary" onClick={() => onAction('price', { price: draft.price })} disabled={!draft.price || Number(draft.price) <= 0 || !Number.isFinite(Number(draft.price))}><Save size={15} />Guardar nuevo precio</button>}
   </div>
   const workContent = <section className={technical ? 'fp-work fp-reception-work' : 'fp-work'} aria-label="Reparación">
@@ -140,7 +141,7 @@ export default function OrderWorkspace({ order, role, technical = role === 'tecn
           <button className={response === 'approve' ? 'selected' : ''} aria-pressed={response === 'approve'} onClick={() => setResponse('approve')}><CheckCircle2 size={18} />Aprobó el presupuesto</button>
           <button className={response === 'reject' ? 'selected' : ''} aria-pressed={response === 'reject'} onClick={() => setResponse('reject')}>Retira sin reparar</button>
         </div>
-        {response === 'reject' && <div className="fp-rejection"><label htmlFor="rejection-charge">Importe de revisión / retiro</label><div className="fp-currency-input"><span>$</span><input id="rejection-charge" type="number" min="0" step="0.01" value={draft.charge} onChange={(e) => setDraft({ charge: e.target.value })} /></div>
+        {response === 'reject' && <div className="fp-rejection"><label htmlFor="rejection-charge">Importe de revisión / retiro</label><div className="fp-currency-input"><span>$</span><MoneyInput id="rejection-charge" value={draft.charge} onChange={(charge) => setDraft({ charge })} /></div>
           </div>}
       </section>}
       {actionForm === 'pickup' && <section className="fp-action-form" aria-label="Datos de entrega">

@@ -15,7 +15,7 @@ const DataContext = createContext(null)
 const ACTIVIDAD_PAGE_SIZE = 50
 
 export function DataProvider({ children }) {
-  const { currentUser, logout } = useAuth()
+  const { currentUser, logout, updateSession } = useAuth()
   const [data, setData] = useState({
     customers: [],
     orders: [],
@@ -29,6 +29,8 @@ export function DataProvider({ children }) {
   const [actividadError, setActividadError] = useState('')
   const [adminMetrics, setAdminMetrics] = useState(null)
   const [adminMetricsError, setAdminMetricsError] = useState('')
+  const metricsRequests = useRef(0)
+  const canViewMetrics = currentUser?.role === 'admin' || currentUser?.role === 'recepcion'
   const [loading, setLoading] = useState(true)
   const [dataError, setDataError] = useState('')
   const [ordersRevision, setOrdersRevision] = useState(0)
@@ -49,9 +51,19 @@ export function DataProvider({ children }) {
     const requestToken = loadSession()?.token
     const sequence = ++refreshSequence.current
     if (!silent && !hasLoaded.current) setLoading(true)
+    const bootstrap = async () => {
+      try { return await api('/bootstrap') }
+      catch (error) {
+        if (error.code !== 'DATABASE_UNAVAILABLE') throw error
+        // Retry the read once; never repeat the mutation that saved a photo.
+        await new Promise(resolve => setTimeout(resolve, 1000))
+        if (requestToken !== loadSession()?.token || sequence !== refreshSequence.current) throw error
+        return api('/bootstrap')
+      }
+    }
     try {
       const [res, act] = await Promise.all([
-        api('/bootstrap'),
+        bootstrap(),
         api(`/actividad?page=1&limit=${ACTIVIDAD_PAGE_SIZE}`).catch(() => null),
       ])
       if (requestToken !== loadSession()?.token || sequence !== refreshSequence.current) return
@@ -96,16 +108,24 @@ export function DataProvider({ children }) {
   const refresh = useCallback((opts = {}) => refreshQueue.schedule(opts), [refreshQueue])
 
   const loadAdminMetrics = useCallback(async () => {
+    if (!canViewMetrics || currentUser?.mustChangePassword) return
+    const token = loadSession()?.token
+    const request = ++metricsRequests.current
     try {
       const m = await api('/metrics')
+      if (token !== loadSession()?.token || request !== metricsRequests.current) return
       setAdminMetrics(m)
       setAdminMetricsError('')
     } catch (err) {
-      setAdminMetricsError(err.status === 403 ? 'Necesitás rol de administrador.' : 'No se pudieron cargar las métricas.')
+      if (token !== loadSession()?.token || request !== metricsRequests.current) return
+      setAdminMetricsError(err.status === 403 ? 'Necesitás rol de administrador o recepción.' : 'No se pudieron cargar las métricas.')
     }
-  }, [])
+  }, [canViewMetrics, currentUser?.mustChangePassword])
 
   useEffect(() => {
+    metricsRequests.current++
+    setAdminMetrics(null)
+    setAdminMetricsError('')
     hasLoaded.current = false
     pageCache.current.clear()
     cacheRevision.current++
@@ -120,56 +140,60 @@ export function DataProvider({ children }) {
       setData({ customers: [], orders: [], users: [], technicians: [], config: null, catalog: { brands: [], models: [] } })
       setActividad([])
       setActividadError('')
-      setAdminMetrics(null)
-      setAdminMetricsError('')
       setLoading(false)
       setDataError('')
       return
     }
     refresh({ immediate: true })
-    if (currentUser.role === 'admin') loadAdminMetrics()
+    if (canViewMetrics) loadAdminMetrics()
 
     // Canal de tiempo real: recibe avisos cuando algo cambió y recarga en silencio.
     const token = loadSession()?.token
     if (!token) return
-    const es = new EventSource(`/api/events?token=${encodeURIComponent(token)}`)
+    let es
     let connected = false
-    es.addEventListener('connected', () => {
-      refresh({ silent: true })
-      if (connected && currentUser.role === 'admin') loadAdminMetrics()
-      connected = true
-    })
-    es.addEventListener('data-changed', () => {
-      refresh({ silent: true })
-      if (currentUser.role === 'admin') loadAdminMetrics()
-    })
-    es.onerror = () => {
-      // Si ya llegamos a conectar y ahora la conexión falla, puede ser un
-      // token expirado: validamos contra la API (refresh hace logout en 401).
-      if (connected) refresh({ silent: true })
+    const connect = () => {
+      const session = loadSession()
+      if (!session || session.user.id !== currentUser.id || session.user.role !== currentUser.role) return
+      es = new EventSource(`/api/events?token=${encodeURIComponent(session.token)}`)
+      es.addEventListener('connected', () => {
+        refresh({ silent: true })
+        if (connected && canViewMetrics) loadAdminMetrics()
+        connected = true
+      })
+      es.addEventListener('data-changed', () => {
+        refresh({ silent: true })
+        if (canViewMetrics) loadAdminMetrics()
+      })
+      es.onerror = () => {
+        // Un error tras conectar puede indicar una sesión expirada.
+        if (connected) refresh({ silent: true })
+      }
     }
-    // Una navegación completa no desmonta React si el navegador conserva la
-    // página en bfcache; cerrar SSE evita agotar las conexiones del mismo local.
-    const hidePage = () => es.close()
-    const showPage = (event) => { if (event.persisted) window.location.reload() }
+    connect()
+    // Reconnect without a page reload or a blocking initial load, both of
+    // which would unmount the gallery and discard the selected camera file.
+    const hidePage = () => es?.close()
+    const showPage = event => { if (event.persisted) { es?.close(); connect() } }
     window.addEventListener('pagehide', hidePage)
     window.addEventListener('pageshow', showPage)
     return () => {
-      es.close()
+      es?.close()
       window.removeEventListener('pagehide', hidePage)
       window.removeEventListener('pageshow', showPage)
       refreshQueue.cancel()
       invalidateRefresh()
     }
-  }, [currentUser, refresh, refreshQueue, loadAdminMetrics, invalidateRefresh])
+  }, [currentUser, canViewMetrics, refresh, refreshQueue, loadAdminMetrics, invalidateRefresh])
 
   // Ejecuta una mutación y refresca en silencio. Si el refresh falla no se
   // reporta como error: la mutación ya se aplicó (el SSE la sincroniza).
   const run = async (promise, { background = false } = {}) => {
     const session = loadSession()?.token
     let result
-    try { result = await promise } catch (err) { return { error: err.message } }
+    try { result = await promise } catch (err) { return { error: err.message, status: err.status } }
     if (session !== loadSession()?.token) return { error: 'La sesión cambió.' }
+    if (result?.user?.id === currentUser?.id) updateSession(result.user)
     invalidateRefresh()
     if (result?.order) setData((previous) => ({ ...previous, orders: [...previous.orders.filter((order) => order.id !== result.order.id), result.order] }))
     if (result?.customer) setData((previous) => ({ ...previous, customers: [...previous.customers.filter((customer) => customer.id !== result.customer.id), result.customer] }))
@@ -247,6 +271,11 @@ export function DataProvider({ children }) {
   // Actualiza notas / presupuesto del técnico.
   const updateOrder = (orderId, fields) =>
     run(api(`/orders/${orderId}`, { method: 'PUT', body: fields }))
+  const registerExternalReturn = (orderId, fields) => run(api(`/orders/${orderId}/external-return`, { method: 'POST', body: fields }))
+  const requestParts = (orderId, body) => run(api(`/orders/${orderId}/parts/request`, { method: 'POST', body }))
+  const movePart = (orderId, partId, body) => run(api(`/orders/${orderId}/parts/${partId}/movements`, { method: 'POST', body }))
+  const updatePart = (orderId, partId, body) => run(api(`/orders/${orderId}/parts/${partId}`, { method: 'PUT', body }))
+  const removePart = (orderId, partId, expected) => run(api(`/orders/${orderId}/parts/${partId}`, { method: 'DELETE', body: { expected } }))
 
   // Editar una nota existente en notesLog.
   const editNote = (orderId, noteId, text) =>
@@ -269,10 +298,10 @@ export function DataProvider({ children }) {
     updateOrder(orderId, { deleteSparePart: { id: partId } })
 
   // Marca / desmarca "cliente avisado".
-  const toggleNotified = (orderId, notified) => run(api(`/orders/${orderId}/notified`, { method: 'POST', body: { notified } }))
+  const toggleNotified = (orderId, notified, fields = {}) => run(api(`/orders/${orderId}/notified`, { method: 'POST', body: { ...fields, notified } }))
 
   // Marca / desmarca confirmación del cliente sobre el arreglo.
-  const confirmOrder = (orderId, confirmed) => run(api(`/orders/${orderId}/confirm`, { method: 'POST', body: { confirmed } }))
+  const confirmOrder = (orderId, confirmed, fields = {}) => run(api(`/orders/${orderId}/confirm`, { method: 'POST', body: { ...fields, confirmed } }))
 
   // Asigna el técnico encargado de una orden.
   const assignTechnician = (orderId, userId) => run(api(`/orders/${orderId}/assign`, { method: 'POST', body: { userId } }))
@@ -301,6 +330,15 @@ export function DataProvider({ children }) {
 
   // ---------- Usuarios ----------
   const addUser = (fields) => run(api('/users', { method: 'POST', body: fields }), { background: true })
+  const updateUser = async (id, fields) => {
+    const request = api(`/users/${id}`, { method: 'PUT', body: fields })
+    if (id !== currentUser?.id || !fields.password) return run(request, { background: true })
+    try {
+      const result = await request
+      logout()
+      return { ...result, error: null, reauthenticate: true }
+    } catch (error) { return { error: error.message } }
+  }
   const toggleUserActive = (id) => run(api(`/users/${id}/toggle`, { method: 'POST' }))
 
   // ---------- Configuración ----------
@@ -364,6 +402,7 @@ export function DataProvider({ children }) {
       accessories: data.catalog?.accessories || [],
       conditions: data.catalog?.conditions || [],
       fixes: data.catalog?.fixes || [],
+      parts: data.catalog?.parts || [],
       terms: data.catalog?.terms || [],
       externalTechnicians: data.catalog?.externalTechnicians || [],
     },
@@ -383,6 +422,11 @@ export function DataProvider({ children }) {
     deleteOrder,
     setOrderStatus,
     updateOrder,
+    registerExternalReturn,
+    requestParts,
+    movePart,
+    updatePart,
+    removePart,
     editNote,
     deleteNote,
     addSparePart,
@@ -394,6 +438,7 @@ export function DataProvider({ children }) {
     printLabel,
     loadMoreActividad,
     addUser,
+    updateUser,
     toggleUserActive,
     saveConfig,
     saveCatalogLists,

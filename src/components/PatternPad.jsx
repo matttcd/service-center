@@ -62,6 +62,7 @@ export default function PatternPad({ value = [], onChange, disabled = false }) {
   const drawing = useRef(null)
   const [draft, setDraft] = useState(null)
   const [pointer, setPointer] = useState(null)
+  const [clickMode, setClickMode] = useState(false)
   const setError = useNotify('error')
   const points = draft ?? value
   const valid = [...new Set(points.filter((n) => Number.isInteger(n) && n >= 0 && n < 9))]
@@ -85,7 +86,7 @@ export default function PatternPad({ value = [], onChange, disabled = false }) {
     setDraft([...path])
   }
   const start = (event) => {
-    if (disabled || (event.pointerType === 'mouse' && event.button !== 0)) return
+    if (disabled || clickMode || (event.pointerType === 'mouse' && event.button !== 0)) return
     const pos = position(event)
     const index = hit(pos)
     if (index < 0) return
@@ -115,19 +116,34 @@ export default function PatternPad({ value = [], onChange, disabled = false }) {
   }
   const cancel = () => { drawing.current = null; setDraft(null); setPointer(null) }
   const clear = () => { cancel(); setError(''); onChange([]) }
+  const selectPoint = (index) => {
+    if (disabled || !clickMode || index < 0 || valid.includes(index)) return
+    drawing.current = [...valid]
+    add(index)
+    const next = [...drawing.current]
+    cancel()
+    setError('')
+    onChange(next)
+  }
 
   return (
     <div className="flex flex-col gap-1">
+      <div role="group" aria-label="Modo de ingreso del patrón" className="flex flex-wrap gap-1">
+        {[[false, 'Arrastrar'], [true, 'Por puntos']].map(([mode, label]) => <button key={label} type="button" disabled={disabled} aria-pressed={clickMode === mode} onClick={() => { cancel(); setClickMode(mode) }} className={`rounded-full border px-2 py-1 text-xs font-semibold disabled:opacity-40 ${clickMode === mode ? 'border-primary-600 bg-primary-600 text-white' : 'border-slate-300 text-slate-600 dark:border-slate-700 dark:text-slate-300'}`}>{label}</button>)}
+      </div>
       <svg width="180" height="180" viewBox="0 0 180 180" aria-label="Patrón de desbloqueo"
         className={`rounded-xl border border-slate-300 dark:border-slate-700 ${disabled ? 'cursor-not-allowed opacity-50' : 'cursor-crosshair'}`}
-        style={{ touchAction: 'none' }} onPointerDown={start} onPointerMove={move} onPointerUp={finish} onPointerCancel={cancel}>
+        style={{ touchAction: 'none' }} onPointerDown={start} onPointerMove={move} onPointerUp={finish} onPointerCancel={cancel}
+        onClick={(event) => selectPoint(hit(position(event)))}>
         <g stroke="currentColor" strokeWidth="5" strokeLinecap="round" className="text-primary-600 dark:text-primary-400">
           {valid.slice(1).map((point, i) => <line key={i} x1={DOT_COORDS[valid[i]][0]} y1={DOT_COORDS[valid[i]][1]} x2={DOT_COORDS[point][0]} y2={DOT_COORDS[point][1]} />)}
           {pointer && valid.length > 0 && <line opacity="0.4" x1={DOT_COORDS[valid.at(-1)][0]} y1={DOT_COORDS[valid.at(-1)][1]} x2={pointer.x} y2={pointer.y} />}
         </g>
         {DOT_COORDS.map(([cx, cy], index) => {
           const step = valid.indexOf(index)
-          return <g key={index}>
+          return <g key={index} role={clickMode ? 'button' : undefined} aria-label={clickMode ? `Punto ${index + 1}` : undefined} aria-pressed={clickMode ? step >= 0 : undefined} aria-disabled={clickMode ? disabled : undefined} tabIndex={clickMode && !disabled ? 0 : undefined}
+            onKeyDown={(event) => { if (['Enter', ' '].includes(event.key)) { event.preventDefault(); selectPoint(index) } }}>
+            {clickMode && <circle cx={cx} cy={cy} r="23" fill="transparent" />}
             <circle cx={cx} cy={cy} r="10" className={step >= 0 ? 'fill-primary-600 dark:fill-primary-400' : 'fill-slate-400 dark:fill-slate-500'} />
             {step >= 0 && <text x={cx} y={cy + 4} textAnchor="middle" fontSize="11" fontWeight="bold" fill="white">{step + 1}</text>}
           </g>

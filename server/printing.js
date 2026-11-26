@@ -52,14 +52,14 @@ export async function listPrinters() {
   return printTransport() === 'windows' ? windowsPrint({ action: 'printers' }) : listBridgePrinters()
 }
 
-export async function printPdf(buffer, printer, { label = false } = {}) {
+export async function printPdf(buffer, printer, { label = false, copies = 1 } = {}) {
   if (buffer.length > 14 * 1024 * 1024) return { ok: false, error: 'El documento supera el límite de impresión de 14 MiB.' }
   const config = await getPrintConfig()
   const selected = printer || (label ? config.labelPrinter : config.orderPrinter)
   if (!selected && printTransport() === 'windows') return { ok: false, error: 'Configurá la impresora en Configuración → Impresoras.' }
   return printTransport() === 'windows'
-    ? windowsPrint({ action: 'pdf', pdf: buffer.toString('base64'), printer: selected, settings: label ? 'noscale' : 'fit' })
-    : printPdfToBridge(buffer, selected || null)
+    ? windowsPrint({ action: 'pdf', pdf: buffer.toString('base64'), printer: selected, settings: label ? 'noscale' : 'fit', copies })
+    : printPdfToBridge(buffer, selected || null, copies)
 }
 
 export async function printRawLabel(label, printer) {

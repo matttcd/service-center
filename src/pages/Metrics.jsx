@@ -3,6 +3,7 @@ import { Wallet, Timer, PackageCheck, PackageOpen, TrendingUp, Smartphone } from
 import { useData } from '../context/DataContext.jsx'
 import Card from '../components/Card.jsx'
 import PageHeading from '../components/PageHeading.jsx'
+import LoadingSpinner from '../components/LoadingSpinner.jsx'
 import { formatMoney, formatDate } from '../utils/helpers.js'
 
 const DAYS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb']
@@ -13,7 +14,7 @@ function Bars({ items, accent = false }) {
   return items.length ? <ul className={`sc-metric-bars ${accent ? 'accent' : ''}`}>
     {items.map(({ label, shortLabel, count }) => <li key={label} title={`${label} · ${count}`}>
       <span className="sc-metric-count">{count}</span>
-      <span className="sc-metric-bar" aria-hidden="true" style={{ height: `${count ? Math.max(3, count / max * 64) : 2}px` }} />
+      <span className="sc-metric-bar" aria-hidden="true" style={{ height: `${count ? Math.max(4, count / max * 112) : 2}px` }} />
       <span className="sc-metric-label">{shortLabel || label}</span>
     </li>)}
   </ul> : <p className="sc-secondary">Sin datos.</p>
@@ -29,15 +30,19 @@ function Ranking({ title, icon: Icon, items }) {
 }
 
 function DispositivosRecibidos({ devices }) {
-  const [mode, setMode] = useState('week')
+  const [mode, setMode] = useState('day')
   const items = mode === 'week' ? devices.weeks.map((item) => ({
     ...item,
     shortLabel: item.label.split(' - ')[0].split('/').slice(0, 2).join('/'),
+  })) : mode === 'day' ? devices.days.map(item => ({
+    ...item,
+    shortLabel: DAYS[new Date(`${item.date || item.label.split('/').reverse().join('-')}T12:00:00`).getDay()],
   })) : devices.months
   return <Card className="sc-metric-panel sc-metric-chart">
     <header>
       <h2><Smartphone size={16} aria-hidden="true" />Equipos recibidos</h2>
       <select className="ws-button" aria-label="Período de equipos recibidos" value={mode} onChange={(event) => setMode(event.target.value)}>
+        <option value="day">Por día</option>
         <option value="week">Por semana</option>
         <option value="month">Por mes</option>
       </select>
@@ -48,17 +53,24 @@ function DispositivosRecibidos({ devices }) {
 
 export default function Metrics() {
   const { adminMetrics, adminMetricsError } = useData()
-  return <div>
+  return <div className="sc-metrics-page">
     <PageHeading title="Métricas" description="Indicadores del negocio" />
     {adminMetricsError ? <Card className="sc-metric-panel"><p role="alert">No se pudieron cargar las métricas. {adminMetricsError}</p></Card>
       : adminMetrics ? <MetricsContent metrics={adminMetrics} />
-        : <Card className="sc-metric-panel"><p className="sc-secondary">Todavía no hay métricas para mostrar.</p></Card>}
+        : <LoadingSpinner label="Cargando métricas…" />}
   </div>
 }
 
 function MetricsContent({ metrics }) {
-  const { income, avgRepairDaysByTech, deliveredByDay, devicesByPeriod, topBrands, topModels, totals } = metrics
+  const { income, avgRepairHoursByTech, deliveredByDay, devicesByPeriod, topBrands, topModels, totals } = metrics
   return <div className="sc-metrics">
+    <DispositivosRecibidos devices={devicesByPeriod} />
+    <Card className="sc-metric-panel sc-metric-chart">
+      <h2><PackageCheck size={16} aria-hidden="true" />Entregas de los últimos 7 días</h2>
+      <Bars items={deliveredByDay.map(({ date, count }) => ({
+        label: formatDate(date), shortLabel: DAYS[new Date(`${date}T12:00:00`).getDay()], count,
+      }))} />
+    </Card>
     <Card className="sc-metric-panel sc-metric-wide">
       <h2><Wallet size={16} aria-hidden="true" />Ingresos por entregas</h2>
       <dl className="sc-metric-income">
@@ -68,20 +80,13 @@ function MetricsContent({ metrics }) {
         </div>)}
       </dl>
     </Card>
-    <Card className="sc-metric-panel sc-metric-chart">
-      <h2><PackageCheck size={16} aria-hidden="true" />Entregas de los últimos 7 días</h2>
-      <Bars items={deliveredByDay.map(({ date, count }) => ({
-        label: formatDate(date), shortLabel: DAYS[new Date(`${date}T12:00:00`).getDay()], count,
-      }))} />
-    </Card>
-    <DispositivosRecibidos devices={devicesByPeriod} />
     <Ranking title="Marcas más reparadas" icon={TrendingUp} items={topBrands} />
     <Ranking title="Modelos más reparados" icon={PackageOpen} items={topModels} />
     <Card className="sc-metric-panel sc-metric-people">
       <h2><Timer size={16} aria-hidden="true" />Tiempo promedio de reparación</h2>
-      {avgRepairDaysByTech.length ? <table className="sc-metric-tech">
+      {avgRepairHoursByTech.length ? <table className="sc-metric-tech">
         <thead><tr><th scope="col">Técnico</th><th scope="col">Entregas</th><th scope="col">Promedio</th></tr></thead>
-        <tbody>{avgRepairDaysByTech.map(({ technicianId, name, count, avgDays }) => <tr key={technicianId}><th scope="row">{name}</th><td>{count}</td><td>{avgDays} días</td></tr>)}</tbody>
+        <tbody>{avgRepairHoursByTech.map(({ technicianId, name, count, avgHours }) => <tr key={technicianId}><th scope="row">{name}</th><td>{count}</td><td>{avgHours.toLocaleString('es-AR', { maximumFractionDigits: 1 })} horas</td></tr>)}</tbody>
       </table> : <p className="sc-secondary">No hay entregas registradas todavía.</p>}
     </Card>
     <p className="sc-secondary sc-metric-wide text-right">Actualizado al {formatDate(new Date().toISOString().slice(0, 10))}</p>

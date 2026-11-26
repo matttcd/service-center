@@ -218,7 +218,7 @@ try {
     $scHosts = (@('localhost','127.0.0.1',$scOptions.hostName) | Select-Object -Unique | ForEach-Object { "https://${_}:$scHttpsPort" }) -join ', '
     $scCaddy = "{`n admin off`n persist_config off`n auto_https disable_redirects`n skip_install_trust`n storage file_system `"$scTlsPath`"`n}`n$scHosts {`n tls internal`n reverse_proxy 127.0.0.1:4011`n}`n"
     $scCaddyFile = Join-Path $scData 'config/Caddyfile'
-    Write-Utf8 $scCaddyFile $scCaddy
+    if (-not (Test-Path -LiteralPath $scCaddyFile)) { Write-Utf8 $scCaddyFile $scCaddy }
     $scAppArgs = '"' + (Join-Path $scRelease 'server/start-production.js') + '"'
     $scStopArgs = '"' + (Join-Path $scRelease 'scripts/windows/service-control.mjs') + '" shutdown'
     $scConfigs = @{
@@ -259,7 +259,7 @@ try {
     Invoke-Checked 'icacls.exe' @((Join-Path $scData 'public'),'/grant:r','*S-1-5-32-545:(OI)(CI)RX')
     if (-not (Get-NetFirewallRule -Name 'ServiceCenterHttps' -ErrorAction SilentlyContinue)) {
         New-NetFirewallRule -Name 'ServiceCenterHttps' -DisplayName 'Service Center HTTPS - red privada' -Direction Inbound -Action Allow -Protocol TCP -LocalPort $scHttpsPort -Program (Join-Path $scRelease 'runtime/caddy/caddy.exe') -Profile Private -RemoteAddress LocalSubnet | Out-Null
-    } else { Set-NetFirewallRule -Name 'ServiceCenterHttps' -Program (Join-Path $scRelease 'runtime/caddy/caddy.exe') -LocalPort $scHttpsPort | Out-Null }
+    } else { Set-NetFirewallRule -Name 'ServiceCenterHttps' -Program (Join-Path $scRelease 'runtime/caddy/caddy.exe') | Out-Null }
     if ((Invoke-RestMethod "https://localhost:$scHttpsPort/api/health" -TimeoutSec 10).status -ne 'ok') { throw 'Falló la comprobación HTTPS.' }
     $scState = @{ status='ready'; version=$scOptions.version; appDir=$scApp; dataDir=$scData; releaseDir=$scRelease; serviceSid=$scSid; serviceAccount=$scUser; hostName=$scOptions.hostName; httpsPort=$scHttpsPort }
     Write-Utf8 $scStateFile (ConvertTo-Json $scState)

@@ -104,7 +104,7 @@ export default function Clients() {
 
   const exportCsv = () => {
     if (!sorted.length) return
-    const headers = ['Nombre', 'DNI', 'Teléfono principal', 'Teléfono 2', 'Teléfono 3', 'Email', 'Dirección', 'Órdenes']
+    const headers = ['Nombre', 'DNI', 'Teléfono principal', 'Teléfono 2', 'Teléfono 3', 'Dirección', 'Órdenes']
     const escape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`
     const dataRows = sorted.map((c) => [
       escape(c.fullName),
@@ -112,7 +112,6 @@ export default function Clients() {
       escape(c.phone),
       escape(c.phone2),
       escape(c.phone3),
-      escape(c.email),
       escape(c.address),
       c.ordersCount || 0,
     ].join(','))
@@ -182,6 +181,7 @@ export default function Clients() {
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
+              aria-label="Buscar clientes"
               value={searchInput}
               onChange={(e) => { setSearchInput(e.target.value); setPage(1) }}
               placeholder="Buscar por nombre, DNI, teléfono o dirección..."
@@ -260,6 +260,7 @@ export default function Clients() {
             <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
               <span>Mostrando</span>
               <select
+                aria-label="Clientes por página"
                 value={pageSize}
                 onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1) }}
                 className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"

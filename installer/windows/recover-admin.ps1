@@ -48,9 +48,13 @@ try {
         if ($scService.State -ne 'Running') { throw 'Los servicios deben estar en ejecución.' }
     }
     $scNode=Join-Path $scRelease 'runtime/node/node.exe'
+    $scHealth=Invoke-RestMethod ("http://127.0.0.1:$($scSettings.PORT)/api/health") -TimeoutSec 10
+    if ($scHealth.status -ne 'ok' -or $scHealth.instance -ne $scSettings.INSTANCE_ID) { throw 'No se pudo verificar la instalación.' }
+    $scProfiles=@((Invoke-RestMethod ("http://127.0.0.1:$($scSettings.PORT)/api/auth/profiles") -TimeoutSec 10).profiles | Where-Object { $_.role -eq 'admin' })
+    if (-not $scProfiles.Count) { throw 'No hay perfiles administradores activos.' }
     $scForm=New-Object Windows.Forms.Form
     $scForm.Text='Service Center - Recuperar Administrador'
-    $scForm.ClientSize=New-Object Drawing.Size(500,300)
+    $scForm.ClientSize=New-Object Drawing.Size(500,365)
     $scForm.StartPosition='CenterScreen'
     $scForm.FormBorderStyle='FixedDialog'
     $scForm.MaximizeBox=$false
@@ -58,8 +62,16 @@ try {
     $scForm.TopMost=$true
     $scForm.Font=New-Object Drawing.Font('Segoe UI',10)
     $scInfo=New-Object Windows.Forms.Label
-    $scInfo.Text='Elegí una nueva clave para Administrador. Se cerrarán sus sesiones y se reiniciará brevemente la aplicación.'
+    $scInfo.Text='Elegí el perfil administrador y su nueva clave. Se cerrarán sus sesiones y se reiniciará brevemente la aplicación.'
     $scInfo.SetBounds(20,15,460,45)
+    $scProfile=New-Object Windows.Forms.ComboBox
+    $scProfile.DropDownStyle=[Windows.Forms.ComboBoxStyle]::DropDownList
+    $scProfile.DisplayMember='name'
+    $scProfile.ValueMember='id'
+    $scProfile.SetBounds(20,65,460,28)
+    foreach ($scItem in $scProfiles) { $null=$scProfile.Items.Add($scItem) }
+    $scProfile.SelectedIndex=0
+    $scProfile.AccessibleName='Perfil administrador'
     $scFirstLabel=New-Object Windows.Forms.Label
     $scFirstLabel.Text='Nueva contraseña (mínimo 8 caracteres):'
     $scFirstLabel.SetBounds(20,70,460,22)
@@ -96,11 +108,12 @@ try {
     $scCancel.SetBounds(370,255,110,30)
     $scForm.AcceptButton=$scSave
     $scForm.CancelButton=$scCancel
-    $scForm.Controls.AddRange(@($scInfo,$scFirstLabel,$scFirst,$scSecondLabel,$scSecond,$scShow,$scValidation,$scSave,$scCancel))
+    foreach ($scControl in @($scFirstLabel,$scFirst,$scSecondLabel,$scSecond,$scShow,$scValidation,$scSave,$scCancel)) { $scControl.Top+=65 }
+    $scForm.Controls.AddRange(@($scInfo,$scProfile,$scFirstLabel,$scFirst,$scSecondLabel,$scSecond,$scShow,$scValidation,$scSave,$scCancel))
     $scForm.Add_Shown({ $scForm.Activate(); $scFirst.Focus() })
     if ($scForm.ShowDialog() -ne [Windows.Forms.DialogResult]::OK) { $scForm.Dispose(); exit }
     # Base64 evita problemas de stdin en PowerShell 5.1. Solo pasa por memoria.
-    $scPayload=@{passwordBase64=[string]$scForm.Tag} | ConvertTo-Json -Compress
+    $scPayload=@{passwordBase64=[string]$scForm.Tag;profileId=[string]$scProfile.SelectedItem.id} | ConvertTo-Json -Compress
     $scFirst.Clear(); $scSecond.Clear(); $scForm.Tag=$null; $scForm.Dispose()
     $scResponse=Invoke-ResetHelper 'reset'
     $scPasswordChanged=[bool]$scResponse.changed
@@ -125,7 +138,7 @@ try {
     if (-not $scResponse.ok -or $scResponse.loginStatus -ne 200) { throw 'No se pudo confirmar el acceso con la nueva contraseña.' }
     $scHttpsHealth=Invoke-RestMethod ("https://localhost:$($scState.httpsPort)/api/health") -TimeoutSec 10
     if ($scHttpsHealth.status -ne 'ok' -or $scHttpsHealth.instance -ne $scSettings.INSTANCE_ID) { throw 'No se pudo confirmar el acceso HTTPS.' }
-    [Windows.Forms.MessageBox]::Show('Contraseña restablecida y acceso comprobado. Volvé al navegador, seleccioná Administrador y usá la nueva contraseña.','Service Center',[Windows.Forms.MessageBoxButtons]::OK,[Windows.Forms.MessageBoxIcon]::Information) | Out-Null
+    [Windows.Forms.MessageBox]::Show('Contraseña restablecida y acceso comprobado. Volvé al navegador, elegí el perfil seleccionado y usá la nueva contraseña.','Service Center',[Windows.Forms.MessageBoxButtons]::OK,[Windows.Forms.MessageBoxIcon]::Information) | Out-Null
 } catch {
     $scMessage=if ($scPasswordChanged) { 'La contraseña cambió, pero no se pudo comprobar el acceso. Conservá la nueva contraseña y revisá los servicios y registros antes de repetir.' } else { 'No se pudo completar la recuperación. Comprobá los permisos de administrador de Windows y que los servicios de Service Center estén en ejecución. Si hubo un corte o una espera agotada, probá la nueva contraseña antes de repetir.' }
     [Windows.Forms.MessageBox]::Show($scMessage,'Service Center',[Windows.Forms.MessageBoxButtons]::OK,[Windows.Forms.MessageBoxIcon]::Error) | Out-Null

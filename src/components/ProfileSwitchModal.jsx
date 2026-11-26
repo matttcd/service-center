@@ -2,7 +2,6 @@
 // ProfileSwitchModal: pide la contraseña para
 // cambiar de perfil desde el sidebar
 // ============================================
-import { useNotify } from '../context/notifications.js'
 import { useEffect, useId, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Loader2, LogIn, ShieldCheck, Shield, Wrench } from 'lucide-react'
@@ -20,9 +19,10 @@ export default function ProfileSwitchModal({ profile, onClose }) {
   const { login } = useAuth()
   const navigate = useNavigate()
   const [password, setPassword] = useState('')
-  const setError = useNotify('error')
+  const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const passwordId = useId()
+  const errorId = `${passwordId}-error`
 
   useEffect(() => {
     setPassword('')
@@ -87,7 +87,9 @@ export default function ProfileSwitchModal({ profile, onClose }) {
               autoComplete="current-password"
               autoFocus
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => { setPassword(e.target.value); setError('') }}
+              aria-invalid={!!error}
+              aria-describedby={error ? errorId : undefined}
               placeholder="••••••"
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               required
@@ -112,6 +114,7 @@ export default function ProfileSwitchModal({ profile, onClose }) {
               Cambiar
             </button>
           </div>
+          {error && <p id={errorId} role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
         </form>
       )}
     </Modal>

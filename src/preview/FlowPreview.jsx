@@ -75,7 +75,7 @@ export default function FlowPreview() {
   }
   const changeRole = (next) => { setRole(next); setModal(null); navigate(PROFILES[next].home) }
   const openNewOrder = () => setModal({ type: 'newOrder', initial: NEW_ORDER })
-  const openCustomer = (customer) => setModal({ type: 'customer', key: `customer-${customer?.id || 'new'}`, initial: customer || { name: '', phone: '', email: '', address: '' } })
+  const openCustomer = (customer) => setModal({ type: 'customer', key: `customer-${customer?.id || 'new'}`, initial: customer || { name: '', phone: '', address: '' } })
   const openUser = (user) => setModal({ type: 'user', key: `user-${user?.id || 'new'}`, initial: user || { name: '', role: 'tecnico', active: true } })
   const confirm = (title, text, action) => setModal({ type: 'confirm', title, text, action })
   const performReset = () => {

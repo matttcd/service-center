@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { KeyRound, Mail, Monitor, ShieldCheck } from 'lucide-react'
+import { KeyRound, Monitor, ShieldCheck } from 'lucide-react'
 import { useAuth } from '../context/AuthContext.jsx'
 import ChangePasswordModal from '../components/ChangePasswordModal.jsx'
 import { ROLE_LABEL } from '../utils/helpers.js'
@@ -14,7 +14,6 @@ export default function AccountSettings() {
       <dl className="sc-account-details">
         <div><dt>Nombre</dt><dd>{currentUser.name}</dd></div>
         <div><dt><ShieldCheck size={16} aria-hidden="true" />Perfil</dt><dd>{ROLE_LABEL[currentUser.role]}</dd></div>
-        {currentUser.email && <div><dt><Mail size={16} aria-hidden="true" />Correo electrónico</dt><dd>{currentUser.email}</dd></div>}
       </dl>
       <div className="sc-account-row">
         <label htmlFor="account-theme"><Monitor size={16} aria-hidden="true" />Tema</label>

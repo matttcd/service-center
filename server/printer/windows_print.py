@@ -49,12 +49,18 @@ def raw_print(name, data):
             win32print.ClosePrinter(handle)
 
 
-def pdf_print(name, data, settings):
+def pdf_print(name, data, settings, copies=1):
     executable = os.environ.get('SUMATRA_PDF', '')
     if not executable or not Path(executable).is_file():
         raise ValueError('No se encontró el componente de impresión PDF. Repará la instalación.')
     if settings not in ('fit', 'noscale'):
         raise ValueError('Escala de impresión inválida.')
+    if type(copies) is not int or not 1 <= copies <= 99:
+        raise ValueError('La cantidad de copias debe ser un entero entre 1 y 99.')
+    # El giro automático de páginas apaisadas cambia el eje de las etiquetas del rollo.
+    print_settings = 'noscale,disable-auto-rotation' if settings == 'noscale' else settings
+    if copies > 1:
+        print_settings += f',{copies}x'
     directory = os.environ.get('PRINT_TEMP_DIR') or None
     if directory:
         Path(directory).mkdir(parents=True, exist_ok=True)
@@ -62,7 +68,7 @@ def pdf_print(name, data, settings):
     try:
         with os.fdopen(fd, 'wb') as output:
             output.write(data)
-        result = subprocess.run([executable, '-silent', '-print-to', name, '-print-settings', settings, filename],
+        result = subprocess.run([executable, '-silent', '-print-to', name, '-print-settings', print_settings, filename],
                                 capture_output=True, timeout=60, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         if result.returncode:
             raise ValueError('Windows no aceptó el trabajo PDF. Revisá la impresora, el driver y el acceso de la cuenta del servicio.')
@@ -124,11 +130,11 @@ def execute(payload):
         data = base64.b64decode(payload.get('pdf', ''), validate=True)
         if not data.startswith(b'%PDF'):
             raise ValueError('Documento PDF inválido.')
-        pdf_print(name, data, payload.get('settings', 'fit'))
+        pdf_print(name, data, payload.get('settings', 'fit'), payload.get('copies', 1))
         return {'ok': True, 'status': 'submitted'}
     from zpl_printer import generate_zpl
     label = payload.get('label') or {}
-    fields = [label.get(key, '') for key in ('orderNumber', 'model', 'customerName', 'date')]
+    fields = [label.get(key, '') for key in ('orderNumber', 'model', 'customerName', 'date', 'work')]
     if any(not isinstance(value, str) or len(value) > 500 for value in fields):
         raise ValueError('Datos de etiqueta inválidos.')
     data = generate_zpl(*fields).encode('ascii', errors='replace')

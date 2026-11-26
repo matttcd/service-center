@@ -1,4 +1,5 @@
 import { formatDni } from '../../shared/identifiers.js'
+import { sentenceCase } from '../../shared/text.js'
 import { orderAmounts } from '../../shared/order-workspace.js'
 import { LOGO_DATA_URL } from './logo.js'
 
@@ -49,9 +50,9 @@ export function buildPickupHtml(order, customer, pickup) {
   const deviceType = order?.deviceType || 'Celular'
   const devName = `${deviceType} · ${titleCase(order?.brand || '')} ${titleCase(order?.model || '')}`.trim()
   const accessoryList = (order?.accessories || '').split(',').map((s) => s.trim()).filter(Boolean)
-  const conditionList = (order?.conditions || '').split(',').map((s) => s.trim()).filter(Boolean)
+  const conditionList = (order?.conditions || '').split(',').map(sentenceCase).filter(Boolean)
   const fixList = (order?.fix || '').split(',').map((s) => s.trim()).filter(Boolean)
-  const priceStr = order?.price > 0 ? formatMoney(order.price) : ''
+  const priceStr = order?.isLegacy || order?.price > 0 ? formatMoney(order.price) : ''
   const advanceStr = order?.advance > 0 ? formatMoney(order.advance) : ''
   const isRevision = order?.diagnosisType === 'revision'
 
@@ -143,21 +144,22 @@ export function buildPickupHtml(order, customer, pickup) {
     ${field('Domicilio', esc(address))}
   </div>
 
-  <h2>Equipo recibido</h2>
+  <h2>${order?.isLegacy ? 'Equipo anterior' : 'Equipo recibido'}</h2>
+  ${order?.isLegacy ? `<div class="grid2">${field('Ingreso anterior', order.previousReceivedOn?.split('-').reverse().join('/') || 'Sin fecha registrada')}${order.previousOrderNumber ? field('Referencia anterior', esc(order.previousOrderNumber)) : ''}${field('Cargado en sistema', formatDateTime(order.createdAt))}</div>` : ''}
   <div class="grid2">
     ${field('Marca / Modelo', esc(devName))}
     ${field('Accesorios', plainList(accessoryList))}
     ${field('Estado', plainList(conditionList))}
-    ${field('Recibido por', esc(receivedByName))}
+    ${field(order?.isLegacy ? 'Cargó' : 'Recibido por', esc(receivedByName))}
   </div>
 
   <h2>Reparacion</h2>
   ${order?.rejectedCharge != null ? field('Estado', 'Presupuesto rechazado · sin reparar') : ''}
-  ${field('Tipo de reparación', isRevision ? 'Revisión' : 'Reparación', { full: true })}
-  ${fixList.length > 0 ? field('Detalle', plainList(fixList), { full: true }) : ''}
+  ${field(order?.isLegacy ? 'Trabajo anterior' : 'Tipo de reparación', order?.isLegacy ? fixList.length ? plainList(fixList) : 'Trabajo anterior no informado' : isRevision ? 'Revisión' : 'Reparación')}
+  ${!order?.isLegacy && fixList.length > 0 ? field('Detalle', plainList(fixList), { full: true }) : ''}
   <div class="grid2">
-    ${field('Presupuesto', `<span class="val-price">${esc(priceStr) || '&mdash;'}</span>`)}
-    ${order?.advance > 0 ? field('Seña recibida', `<span class="val-price">${esc(advanceStr)}</span>`) : ''}
+    ${field(order?.isLegacy ? 'Saldo pendiente' : 'Presupuesto', `<span class="val-price">${esc(priceStr) || '&mdash;'}</span>`)}
+    ${!order?.isLegacy && order?.advance > 0 ? field('Seña recibida', `<span class="val-price">${esc(advanceStr)}</span>`) : ''}
     ${order?.rejectedCharge != null ? field('Importe de retiro', `<span class="val-price">${esc(formatMoney(order.rejectedCharge))}</span>`) + field(orderAmounts(order).credit ? 'Saldo a favor' : 'Saldo', esc(formatMoney(Math.abs(orderAmounts(order).balance)))) : ''}
   </div>
 

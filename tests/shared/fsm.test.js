@@ -7,10 +7,11 @@ import {
   nextStatus,
   nextStatusLabel,
   canTransitionForRole,
+  externalReturnStatus,
 } from '../../shared/fsm.js'
 
 describe('FSM - Estados y Etiquetas', () => {
-  it('debe contener los 9 estados oficiales del sistema', () => {
+  it('debe contener los estados oficiales del sistema', () => {
     expect(ORDER_STATUSES).toEqual([
       'recibido',
       'en_revision',
@@ -21,6 +22,7 @@ describe('FSM - Estados y Etiquetas', () => {
       'terminado',
       'entregado',
       'en_tercero',
+      'devuelto_externo',
     ])
   })
 
@@ -65,9 +67,16 @@ describe('FSM - allowedTransitions', () => {
     expect(allowedTransitions(order)).toEqual(['presupuesto', 'entregado', 'en_tercero'])
   })
 
-  it('desde presupuesto solo puede pasar a en_reparacion, entregado o en_tercero', () => {
+  it('desde presupuesto también permite volver a revisión', () => {
     const order = { status: 'presupuesto' }
-    expect(allowedTransitions(order)).toEqual(['en_reparacion', 'entregado', 'en_tercero', 'presupuesto_rechazado'])
+    expect(allowedTransitions(order)).toEqual(['en_reparacion', 'entregado', 'en_tercero', 'presupuesto_rechazado', 'en_revision'])
+  })
+
+  it('solo recepción o administración devuelven un presupuesto a revisión', () => {
+    const order = { status: 'presupuesto' }
+    for (const role of ['admin', 'recepcion']) expect(canTransitionForRole('en_revision', role, order)).toBe(true)
+    expect(canTransitionForRole('en_revision', 'tecnico', order)).toBe(false)
+    expect(allowedTransitions({ status: 'en_revision', diagnosisType: 'visible' })).not.toContain('en_reparacion')
   })
 
   it('desde en_reparacion puede avanzar a terminado, retroceder a presupuesto o pausar por repuestos', () => {
@@ -79,21 +88,29 @@ describe('FSM - allowedTransitions', () => {
     const order = { status: 'falta_repuestos' }
     expect(allowedTransitions(order)).toEqual(['en_reparacion', 'entregado', 'en_tercero'])
   })
+  it('solo habilita retomar cuando todos los repuestos activos fueron entregados al técnico', () => {
+    const order = { status: 'falta_repuestos', spareParts: [{ quantity: 2, handedQty: 1, receivedQty: 2, orderedQty: 2 }] }
+    expect(allowedTransitions(order)).not.toContain('en_reparacion')
+    expect(allowedTransitions({ ...order, spareParts: [{ quantity: 2, handedQty: 2 }] })).toContain('en_reparacion')
+    expect(allowedTransitions({ ...order, spareParts: [{ quantity: 2, handedQty: 0, archived: true }] })).toContain('en_reparacion')
+  })
+  it.each(['recibido', 'presupuesto', 'terminado'])('no saltea entregas pendientes al entrar a reparación desde %s', status => {
+    const order = { status, confirmed: true, externalTech: 'Elias', spareParts: [{ quantity: 2, handedQty: 1 }] }
+    expect(allowedTransitions(order)).not.toContain('en_reparacion')
+    expect(allowedTransitions({ ...order, spareParts: [{ quantity: 2, handedQty: 2 }] })).toContain('en_reparacion')
+  })
 
   it('desde terminado puede entregarse, volver a taller o derivar a tercero', () => {
     const order = { status: 'terminado' }
-    expect(allowedTransitions(order)).toEqual(['entregado', 'en_reparacion', 'en_tercero'])
+    expect(allowedTransitions(order)).toEqual(['entregado', 'en_reparacion', 'en_tercero', 'presupuesto', 'recibido'])
   })
 
-  it('desde en_tercero puede reingresar a multiples estados internos', () => {
-    const order = { status: 'en_tercero' }
+  it('desde en_tercero registra llegada o continúa con el presupuesto', () => {
+    const order = { status: 'en_tercero', externalTech: 'Elias' }
     expect(allowedTransitions(order)).toEqual([
       'recibido',
-      'en_revision',
       'presupuesto',
-      'en_reparacion',
-      'falta_repuestos',
-      'terminado',
+      'devuelto_externo',
     ])
   })
 
@@ -106,6 +123,12 @@ describe('FSM - allowedTransitions', () => {
     expect(allowedTransitions(null)).toEqual([])
     expect(allowedTransitions({})).toEqual([])
     expect(allowedTransitions({ status: 'desconocido' })).toEqual([])
+  })
+
+  it('el regreso de un técnico externo siempre espera decisión de recepción', () => {
+    expect(externalReturnStatus(true)).toBe('devuelto_externo')
+    expect(externalReturnStatus(false)).toBe('devuelto_externo')
+    expect(allowedTransitions({ status: 'en_tercero', externalTech: 'Elias' })).toContain(externalReturnStatus(true))
   })
 })
 
@@ -144,6 +167,14 @@ describe('FSM - canTransitionForRole (Control de acceso por rol)', () => {
   it('recepcion NO puede pasar a terminado una orden comun sin ser servicio simple', () => {
     const normalOrder = { status: 'en_reparacion', isSimpleService: false }
     expect(canTransitionForRole('terminado', 'recepcion', normalOrder)).toBe(false)
+  })
+  it('solo recepción o administración devuelven un listo sin avisar a recibido', () => {
+    const order = { status: 'terminado', notified: false }
+    expect(allowedTransitions(order)).toContain('recibido')
+    for (const role of ['admin', 'recepcion']) expect(canTransitionForRole('recibido', role, order)).toBe(true)
+    expect(canTransitionForRole('recibido', 'tecnico', order)).toBe(false)
+    expect(allowedTransitions({ ...order, notified: true })).not.toContain('recibido')
+    expect(canTransitionForRole('recibido', 'recepcion', { ...order, notified: true })).toBe(false)
   })
 
   it('tecnico SI puede pasar a en_revision, en_reparacion, falta_repuestos y terminado', () => {

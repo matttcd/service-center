@@ -8,6 +8,7 @@ import { useNavigate } from 'react-router-dom'
 import { Search, ArrowUp, ArrowDown, ChevronsUpDown, ChevronUp, ChevronDown, X } from 'lucide-react'
 import Card from '../components/Card.jsx'
 import PageHeading from '../components/PageHeading.jsx'
+import LoadingSpinner from '../components/LoadingSpinner.jsx'
 import Badge from '../components/Badge.jsx'
 import { timeSinceStatus, formatMoney, titleCase } from '../utils/helpers.js'
 
@@ -103,7 +104,7 @@ export default function Terminados() {
 
   return (
     <div className="space-y-6">
-      <PageHeading title="Terminados" description={pageResult.data ? `${pageData.total} equipo(s) listo(s) para entregar` : pageResult.loading ? 'Cargando equipos…' : 'Listado no disponible'} />
+      <PageHeading title="Terminados" description={pageResult.data ? `${pageData.total} equipo(s) listo(s) para entregar` : pageResult.loading ? '' : 'Listado no disponible'} />
 
       {/* Filtros */}
       <Card className="p-4">
@@ -152,7 +153,7 @@ export default function Terminados() {
       {pageResult.error && <div role="alert" className="ws-conflict"><p>{pageResult.error}</p><button className="ws-button" onClick={pageResult.retry}>Reintentar</button></div>}
       {/* Tabla */}
       <Card className="overflow-hidden" aria-busy={pageResult.loading}>
-        {!pageResult.data ? <p className="px-5 py-10 text-sm text-slate-400" role="status">{pageResult.loading ? 'Cargando…' : 'No se pudieron cargar los equipos.'}</p> : sorted.length === 0 ? (
+        {!pageResult.data ? pageResult.loading ? <LoadingSpinner label="Cargando equipos…" /> : <p className="px-5 py-10 text-sm text-slate-400" role="status">No se pudieron cargar los equipos.</p> : sorted.length === 0 ? (
           <p className="px-5 py-10 text-center text-sm text-slate-400">
             No hay equipos terminados.
           </p>
@@ -186,11 +187,11 @@ export default function Terminados() {
                     <td className="whitespace-nowrap px-3 py-2.5 text-slate-700 dark:text-slate-200">{titleCase(o.brand)} {titleCase(o.model)}</td>
                     <td className="whitespace-nowrap px-3 py-2.5">
                       <Badge tone={o.diagnosisType === 'revision' ? 'primary' : 'slate'}>
-                        {o.diagnosisType === 'revision' ? 'Revisión' : 'Reparación'}
+                        {o.isLegacy ? 'Equipo anterior' : o.diagnosisType === 'revision' ? 'Revisión' : 'Reparación'}
                       </Badge>
                     </td>
                     <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold text-slate-900 dark:text-white">
-                      {o.price ? formatMoney(o.price) : '—'}
+                      {o.isLegacy ? <><span className="block text-xs font-normal">Saldo pendiente</span>{formatMoney(o.price)}</> : o.price ? formatMoney(o.price) : '—'}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2.5">
                       {o.noContact ? <Badge tone="slate">Sin comunicación</Badge> : o.notified

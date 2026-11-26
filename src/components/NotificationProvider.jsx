@@ -10,24 +10,13 @@ const tones = {
 }
 
 function Notification({ item, dismiss }) {
-  const [paused, setPaused] = useState(false)
-  const [hidden, setHidden] = useState(document.hidden)
   useEffect(() => {
-    const change = () => setHidden(document.hidden)
-    document.addEventListener('visibilitychange', change)
-    return () => document.removeEventListener('visibilitychange', change)
-  }, [])
-  useEffect(() => {
-    // Los errores permanecen hasta cerrarlos o volver a intentar la operación.
-    if (item.type === 'error' || paused || hidden) return
-    const timer = window.setTimeout(() => dismiss(item.id), 7000)
+    const timer = window.setTimeout(() => dismiss(item.id), 5000)
     return () => window.clearTimeout(timer)
-  }, [item.id, item.revision, item.type, dismiss, paused, hidden])
+  }, [item.id, item.revision, dismiss])
   const Icon = item.type === 'error' ? AlertCircle : item.type === 'success' ? CheckCircle2 : Info
   return <div data-notification={item.type} role={item.type === 'error' ? 'alert' : 'status'}
-    className={`pointer-events-auto flex items-start gap-3 rounded-xl border p-4 shadow-xl ${tones[item.type] || tones.info}`}
-    onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}
-    onFocusCapture={() => setPaused(true)} onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setPaused(false) }}>
+    className={`pointer-events-auto flex items-start gap-3 rounded-xl border p-4 shadow-xl ${tones[item.type] || tones.info}`}>
     <Icon size={20} className="mt-0.5 shrink-0" aria-hidden="true" />
     <div className="min-w-0 flex-1"><p className="break-words text-sm font-medium">{item.message}</p>
       {item.onAction && <button type="button" onClick={item.onAction} className="mt-2 text-sm font-semibold underline underline-offset-2">{item.actionLabel || 'Reintentar'}</button>}
@@ -49,7 +38,7 @@ export default function NotificationProvider({ children }) {
   const context = useMemo(() => ({ show, dismiss }), [show, dismiss])
   return <NotificationContext.Provider value={context}>
     {children}
-    {createPortal(<section aria-label="Notificaciones" className="pointer-events-none fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-[10000] flex max-h-[calc(100dvh-2rem)] flex-col gap-3 overflow-y-auto sm:left-auto sm:right-5 sm:w-96">
+    {createPortal(<section aria-label="Notificaciones" className="pointer-events-none fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-[10000] flex max-h-[calc(100dvh-2rem)] flex-col gap-3 overflow-y-auto sm:left-auto sm:right-5 sm:w-96">
       {items.map((item) => <Notification key={item.id} item={item} dismiss={dismiss} />)}
     </section>, document.body)}
   </NotificationContext.Provider>

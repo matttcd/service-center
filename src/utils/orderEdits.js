@@ -16,5 +16,6 @@ export function equipmentChanges(base, values) {
   const access = ['pin', 'noPin', 'pattern']
   // El PIN, el patrón y la opción sin contraseña forman un único acceso.
   if (access.some((key) => key in fields)) for (const key of access) if (key in values) fields[key] = values[key]
+  if ('diagnosisType' in fields) for (const key of ['fix', 'price']) if (key in values) fields[key] = values[key]
   return fields
 }

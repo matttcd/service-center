@@ -5,6 +5,7 @@ import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useAuth } from './context/AuthContext.jsx'
 import Layout from './components/Layout.jsx'
+import LoadingSpinner from './components/LoadingSpinner.jsx'
 import Login from './pages/Login.jsx'
 import Taller from './pages/Taller.jsx'
 import Reception from './pages/Reception.jsx'
@@ -64,7 +65,7 @@ export default function App() {
         <Route index element={<Home />} />
         <Route path="resumen" element={<Navigate to="/" replace />} />
         <Route path="recepcion" element={<RequireRole roles={['recepcion', 'admin']}><Reception /></RequireRole>} />
-        <Route path="ajustes" element={<Suspense fallback={<p>Cargando ajustes…</p>}><Settings /></Suspense>} />
+        <Route path="ajustes" element={<Suspense fallback={<LoadingSpinner label="Cargando ajustes…" />}><Settings /></Suspense>} />
         <Route
           path="taller"
           element={
@@ -85,13 +86,13 @@ export default function App() {
         <Route path="ordenes/:id" element={<OrderDetail />} />
         <Route path="clientes" element={<Clients />} />
         <Route path="clientes/:id" element={<ClientDetail />} />
-        <Route path="papelera" element={<RequireRole roles={['admin']}><Suspense fallback={<p>Cargando papelera…</p>}><Trash /></Suspense></RequireRole>} />
+        <Route path="papelera" element={<RequireRole roles={['admin']}><Suspense fallback={<LoadingSpinner label="Cargando papelera…" />}><Trash /></Suspense></RequireRole>} />
         <Route path="actividad" element={<Actividad />} />
         <Route
           path="usuarios"
           element={
             <RequireRole roles={['admin']}>
-              <Suspense fallback={<p>Cargando usuarios…</p>}><Users /></Suspense>
+              <Suspense fallback={<LoadingSpinner label="Cargando usuarios…" />}><Users /></Suspense>
             </RequireRole>
           }
         />
@@ -99,15 +100,15 @@ export default function App() {
           path="backups"
           element={
             <RequireRole roles={['admin']}>
-              <Suspense fallback={<p>Cargando copias…</p>}><Backups /></Suspense>
+              <Suspense fallback={<LoadingSpinner label="Cargando copias…" />}><Backups /></Suspense>
             </RequireRole>
           }
         />
         <Route
           path="metricas"
           element={
-            <RequireRole roles={['admin']}>
-              <Suspense fallback={<p>Cargando métricas…</p>}><Metrics /></Suspense>
+            <RequireRole roles={['admin', 'recepcion']}>
+              <Suspense fallback={<LoadingSpinner label="Cargando métricas…" />}><Metrics /></Suspense>
             </RequireRole>
           }
         />
