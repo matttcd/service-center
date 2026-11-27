@@ -1,0 +1,23 @@
+# Actualizaciones preparadas y arranque rápido
+
+**Objetivo:** que GitHub compruebe y prepare el instalador Windows antes de actualizar el local; arrancar sin lanzar la CLI de Prisma cuando las migraciones ya están aplicadas exactamente.
+
+**Arquitectura:** extender el workflow existente con cancelación de ejecuciones anteriores, cachés verificadas de dependencias/runtimes y un trabajo Windows dependiente de las pruebas. Entregar únicamente instalador, manifiesto y SHA-256 como artefacto. Conservar el instalador actual y su respaldo, reutilización selectiva, migraciones y comprobación de salud. No habilitar acceso a la red local ni subir datos, claves o configuración de producción.
+
+**Arranque:** consultar el historial de Prisma y compararlo con nombres y checksums de los SQL incluidos. Evitar la CLI solo si el historial completo coincide y no hay migraciones fallidas/incompletas. Bases vacías, anteriores, restauradas, con diferencias o con errores conservan el procedimiento de Prisma. Aceptar diferencias exclusivamente de finales de línea LF/CRLF de Git. Sin modificar el historial para acelerar.
+
+**Entrega:** usar la rama actual y subir únicamente archivos de este trabajo; preservar los demás cambios compartidos. GitHub prepara versiones de main/codex/integracion-ui y ejecuciones manuales. La actualización de producción sigue siendo una acción local con respaldo, no una instalación disparada por cada push. No instalar durante esta tarea.
+
+- [x] Prueba roja/verde de arranque sin CLI: historial completo, restauración, fallos, SQL diferente y LF/CRLF.
+- [ ] CI/CD Windows con cachés, comprobaciones completas, instalador verificado y artefacto descargable.
+- [ ] Verificar arranque/reinicio y restauración en PostgreSQL descartable; medir la diferencia; comprobar el paquete.
+- [ ] Revisión independiente, documentación, commit acotado y ejecución real en GitHub. Informar cualquier impedimento externo.
+
+## Verificación y decisiones
+
+- `npm run check`: 826 pruebas aprobadas, lint sin errores y compilación correcta. Tres advertencias existentes en archivos ajenos a esta tarea.
+- Pruebas Python de impresión: 22 aprobadas.
+- `node scripts/verify-local.mjs --api-only`: 21 pruebas de integración aprobadas, adopción de base anterior y restauración cifrada comprobadas con PostgreSQL descartable.
+- Revisión independiente de `/root/review_direct_parts`: detectó que el atajo debía validar también el proveedor de `migration_lock.toml`. Corregido; tres regresiones primero fallaron y luego pasaron en la suite completa.
+- El CI anterior fallaba porque faltaba generar el cliente Prisma después de instalar dependencias. Se agrega la generación explícita antes de las pruebas en ambos sistemas.
+- Decisión: conservar la actualización como acción local y entregar un artefacto, sin publicación automática de releases ni acceso remoto al taller. Mantiene el control del momento de interrupción.

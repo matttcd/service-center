@@ -78,6 +78,24 @@ Abrir **Inicio → Service Center → Desinstalar Service Center** (desde 1.1.2)
 
 ## Construir y verificar
 
+### Instalador preparado en GitHub
+
+El workflow **Verificación** comprueba cada push y pull request. Después de aprobar las pruebas, los pushes a `main` y `codex/integracion-ui` construyen el instalador en Windows y ejecutan las pruebas del paquete. También se puede iniciar desde **Actions → Verificación → Run workflow**. Una ejecución nueva cancela la anterior de la misma referencia para evitar preparar cambios superados.
+
+Descargar el artefacto **ServiceCenter-Windows-COMMIT** de una ejecución verde en [GitHub Actions](https://github.com/matttcd/service-center/actions/workflows/check.yml). Contiene el `.exe`, su `.sha256` y el manifiesto; se conserva durante siete días. Verificar el commit y la versión antes de usarlo. El hash de `Get-FileHash RUTA-AL-INSTALADOR.exe -Algorithm SHA256` debe coincidir con el archivo `.sha256`.
+
+GitHub solo prepara y verifica el instalador. La actualización del local se inicia ejecutando ese instalador cuando corresponda; conserva el respaldo previo, las migraciones, la reutilización de archivos y la comprobación de salud. Los runners no acceden al taller y no reciben bases, configuraciones ni claves de producción. El artefacto usa la visibilidad del repositorio.
+
+Se reutilizan las cachés de npm, pip y descargas de runtimes. Las descargas siguen comprobándose con los SHA-256 fijados; no se reutiliza un payload ni se omiten pruebas para publicar un instalador. El build completo continúa disponible sin GitHub con los comandos siguientes.
+
+### Desarrollo y arranque
+
+Durante cambios pequeños, ejecutar las pruebas del área modificada con `npm test -- RUTA-AL-TEST`. Antes de entregar, `npm run check` verifica lint, todas las pruebas y compilación. GitHub agrega integración con PostgreSQL y las pruebas Windows antes de ofrecer el paquete.
+
+El arranque consulta el historial de migraciones y compara sus nombres y SHA-256 con los SQL incluidos. Si todas terminaron correctamente y coinciden, evita abrir la CLI de Prisma. Acepta los finales de línea LF/CRLF de Git. Si faltan migraciones, hay diferencias o un intento fallido sin resolver, utiliza el procedimiento de Prisma. Una base antigua o restaurada conserva su adopción y migración normal; un error al leer el historial detiene el arranque. No modifica el historial para acelerar ni desactiva respaldos.
+
+### Construcción local
+
 En una estación Windows x64 con Node de desarrollo (build validado con 24.14.1) y Python **3.14.3 x64**. El helper verifica esa versión y las dependencias fijadas antes de empaquetar; los locales no necesitan instalarlas:
 
 ```powershell
