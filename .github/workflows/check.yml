@@ -8,6 +8,8 @@ concurrency:
   cancel-in-progress: true
 permissions:
   contents: read
+env:
+  TZ: America/Argentina/Buenos_Aires
 jobs:
   check:
     runs-on: ubuntu-latest

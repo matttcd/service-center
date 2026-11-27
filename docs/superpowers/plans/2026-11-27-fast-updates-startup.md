@@ -20,4 +20,6 @@
 - `node scripts/verify-local.mjs --api-only`: 21 pruebas de integración aprobadas, adopción de base anterior y restauración cifrada comprobadas con PostgreSQL descartable.
 - Revisión independiente de `/root/review_direct_parts`: detectó que el atajo debía validar también el proveedor de `migration_lock.toml`. Corregido; tres regresiones primero fallaron y luego pasaron en la suite completa.
 - El CI anterior fallaba porque faltaba generar el cliente Prisma después de instalar dependencias. Se agrega la generación explícita antes de las pruebas en ambos sistemas.
+- Primera ejecución real (`46071788700`): generación Prisma correcta; una prueba de métricas detectó que el runner usaba UTC. Se fija `TZ=America/Argentina/Buenos_Aires`, igual que la instalación. Verificación enfocada: 196 pruebas API/migraciones aprobadas.
+- Medición con nueve migraciones en PostgreSQL descartable, tres repeticiones: mediana de 2059 ms para Prisma CLI y 7 ms para la comprobación rápida. El historial completo quedó idéntico; no representa el tiempo total de inicio de Windows.
 - Decisión: conservar la actualización como acción local y entregar un artefacto, sin publicación automática de releases ni acceso remoto al taller. Mantiene el control del momento de interrupción.
