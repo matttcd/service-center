@@ -17,7 +17,7 @@ const output = path.join(root, 'release')
 fs.mkdirSync(output, { recursive: true })
 await downloadRuntimes()
 if (!payloadOnly && !process.env.MAKENSIS_PATH && !fs.existsSync(compiler)) {
-  run('powershell.exe', ['-NoProfile', '-Command', `Expand-Archive -LiteralPath '${path.join(cache, 'nsis.zip').replaceAll("'", "''")}' -DestinationPath '${path.join(root, 'tools/nsis-unpacked').replaceAll("'", "''")}' -Force`])
+  run(python, ['-m', 'zipfile', '-e', path.join(cache, 'nsis.zip'), path.join(root, 'tools/nsis-unpacked')])
   fs.cpSync(path.join(root, `tools/nsis-unpacked/nsis-${runtimeLock.compiler.version}`), path.dirname(compiler), { recursive: true })
 }
 if (!payloadOnly && !fs.existsSync(compiler)) throw new Error('Falta MAKENSIS_PATH o tools/nsis/makensis.exe. Ver docs/WINDOWS.md.')
