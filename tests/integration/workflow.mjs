@@ -455,4 +455,24 @@ test('flujo completo y recuperación en PostgreSQL real', async (t) => {
     await put('/catalog/lists', { accessories: ['Otro'], terms: ['x'.repeat(1601)] }, { status: 400 })
     assert.deepEqual((await request('/catalog/lists')).accessories, saved.accessories)
   })
+  await t.test('catálogo y métricas usan órdenes vigentes después de corregir, eliminar y restaurar un equipo', async () => {
+    const popular = []
+    for (let index = 0; index < 3; index++) popular.push(await create({ brand: 'Ranking', model: 'Popular' }))
+    await create({ brand: 'Ranking', model: 'Nuevo' })
+    const ranking = async () => {
+      const catalog = await request('/catalog?deviceType=Celular')
+      return catalog.models.filter(model => model.brand === 'Ranking').map(model => [model.name, model.usage])
+    }
+    assert.deepEqual(await ranking(), [['Popular', 3], ['Nuevo', 1]])
+    await request(`/orders/${popular[0].id}`, { method: 'DELETE' })
+    await put(`/orders/${popular[1].id}`, { model: 'Nuevo' })
+    assert.deepEqual(await ranking(), [['Nuevo', 2], ['Popular', 1]])
+    await post(`/trash/orders/${popular[0].id}/restore`)
+    assert.deepEqual(await ranking(), [['Nuevo', 2], ['Popular', 2]])
+    const brand = (await request('/catalog?deviceType=Celular')).brands.find(item => item.name === 'Ranking')
+    assert.equal(brand.usage, 4)
+    const metrics = await request('/metrics')
+    const models = new Map(metrics.topModels.map(item => [item.name, item.count]))
+    for (const name of ['Nuevo', 'Popular']) assert.equal(models.get(name), 2)
+  })
 })

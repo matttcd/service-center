@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto'
 import puppeteer from '../../server/node_modules/puppeteer/lib/puppeteer/puppeteer.js'
 
 const base = process.env.VERIFY_URL || 'http://127.0.0.1:8181'
+const ui = process.env.UI_URL || base
+assert.match(ui, /^http:\/\/(localhost|127\.0\.0\.1):(8181|5177)$/)
 assert.match(base, /^http:\/\/(localhost|127\.0\.0\.1):8181$/)
 assert.equal((await fetch(base + '/api/health').then(r => r.json())).verification, 'service-center-isolated-tests')
 let session
@@ -99,13 +101,13 @@ const click = async text => {
   await page.evaluate(text => [...document.querySelectorAll('button')].filter(b => b.getClientRects().length && !b.disabled && b.textContent.trim() === text).at(-1).click(), text)
 }
 const setSession = async value => {
-  await page.goto(base + '/login', { waitUntil: 'domcontentloaded' })
+  await page.goto(ui + '/login', { waitUntil: 'domcontentloaded' })
   await page.evaluate(value => localStorage.setItem('service_session_v1', JSON.stringify(value)), value)
 }
 fs.mkdirSync('test-results/reception', { recursive: true })
 try {
   await page.setViewport({ width: 1366, height: 900 })
-  await page.goto(base + '/login', { waitUntil: 'domcontentloaded' })
+  await page.goto(ui + '/login', { waitUntil: 'domcontentloaded' })
   await page.evaluate(id => localStorage.setItem('service_last_profile_v1', id), admin.id)
   await page.reload({ waitUntil: 'domcontentloaded' })
   await page.waitForSelector('input[type="password"]')
@@ -118,37 +120,51 @@ try {
   await page.type('input[type="password"]', 'a')
   assert.equal(await page.$('form [role="alert"]'), null)
   await setSession(techSession)
-  await page.goto(base + `/ordenes/${browserOrder.id}`, { waitUntil: 'domcontentloaded' })
+  await page.goto(ui + `/ordenes/${browserOrder.id}`, { waitUntil: 'domcontentloaded' })
   await click('Necesito repuestos')
   await page.waitForSelector('[role="dialog"] [aria-label="Repuestos necesarios"]')
   assert.equal(await page.$eval('[aria-label="Repuestos necesarios"] [aria-pressed="true"]', n => n.textContent), 'Módulo')
   assert.equal(await page.$eval('[role="dialog"] input[type="number"]', n => n.value), '1')
+  await page.evaluate(() => [...document.querySelectorAll('[aria-label="Repuestos necesarios"] button')].find(button => button.textContent === 'Batería').click())
   await click('Solicitar repuestos')
   await page.waitForSelector('[role="dialog"]', { hidden: true })
   await page.waitForFunction(() => document.body.innerText.includes('Retomar reparación'))
   assert.equal(await page.$eval('.ws-footer .primary', node => node.disabled), true)
   await setSession(receptionSession)
-  await page.goto(base + '/recepcion', { waitUntil: 'domcontentloaded' })
+  await page.goto(ui + '/recepcion', { waitUntil: 'domcontentloaded' })
   await page.waitForSelector('#queue-repuestos')
   await page.click('#queue-repuestos')
-  await page.waitForSelector('.sc-parts-group')
-  assert.equal(await page.$$eval('.sc-parts-group', nodes => nodes.length), 2)
-  await page.evaluate(() => { for (const node of document.querySelectorAll('.sc-parts-group')) node.open = true })
+  await page.waitForSelector('.sc-parts-equipment')
+  assert.equal(await page.$$eval('.sc-parts-equipment', nodes => nodes.length), 2)
+  assert.ok(await page.$$eval('.sc-parts-equipment', cards => cards.every(card => {
+    const heading = card.querySelector('.sc-parts-equipment-heading').getBoundingClientRect()
+    const parts = card.querySelector('.sc-parts-needed').getBoundingClientRect()
+    const button = card.querySelector('button').getBoundingClientRect()
+    return parts.top >= heading.bottom && (button.left >= parts.right - 1 || button.top >= parts.bottom - 1)
+  })), 'Cada equipo muestra los repuestos debajo y la entrega a la derecha o al pie en celular.')
   await page.screenshot({ path: 'test-results/reception/parts-desktop.png', fullPage: true })
   assert.equal(await page.$$eval('.sc-parts-workspace button', nodes => nodes.some(node => /Registrar pedido|Registrar llegada|Ya está en el local/.test(node.textContent))), false)
   assert.ok(await page.$eval('.sc-parts-workspace', n => ['a10s', 'a10', 'cliente repuestos prueba'].every(text => n.innerText.toLowerCase().includes(text))), await page.$eval('.sc-parts-workspace', n => n.innerText))
-  await page.evaluate(id => [...document.querySelectorAll('.sc-part-row')].find(row => row.querySelector(`a[href="/ordenes/${id}"]`)).querySelector('button').click(), browserOrder.id)
-  await page.waitForSelector('[role="dialog"] input[type="number"]')
-  assert.ok((await page.$eval('[role="dialog"]', node => node.textContent)).includes(tech.user.name))
-  await click('Confirmar')
-  await page.waitForSelector('[role="dialog"]', { hidden: true })
+  const deliverySelector = `[data-parts-order="${browserOrder.id}"]`
+  assert.equal(await page.$$eval(`${deliverySelector} button`, nodes => nodes.length), 1)
+  assert.equal(await page.$$eval(`${deliverySelector} .sc-parts-needed li`, nodes => nodes.length), 2)
+  assert.equal(await page.$$eval(`${deliverySelector} .sc-parts-needed svg`, nodes => nodes.length), 2)
+  assert.equal(await page.$$eval(`${deliverySelector} .sc-parts-needed .lucide-package`, nodes => nodes.length), 2)
+  assert.ok((await page.$eval(deliverySelector, node => node.textContent)).includes(tech.user.name))
+  const handoffResponse = page.waitForResponse(response => response.url().endsWith(`/orders/${browserOrder.id}/parts/handoff`) && response.request().method() === 'POST')
+  await page.click(`${deliverySelector} button`)
+  assert.equal((await handoffResponse).status(), 200)
+  assert.equal(await page.$('[role="dialog"]'), null)
+  await page.waitForSelector(deliverySelector, { hidden: true })
+  const handed = (await request(`/orders/${browserOrder.id}`)).order
+  assert.ok(handed.sparePartsLog.every(part => part.handedQty === part.quantity && part.movements.length === 1))
   await setSession(techSession)
-  await page.goto(base + `/ordenes/${browserOrder.id}`, { waitUntil: 'domcontentloaded' })
+  await page.goto(ui + `/ordenes/${browserOrder.id}`, { waitUntil: 'domcontentloaded' })
   await page.waitForFunction(() => document.querySelector('.ws-footer .primary')?.textContent === 'Retomar reparación' && !document.querySelector('.ws-footer .primary').disabled)
   await click('Retomar reparación'); await click('Confirmar')
   await page.waitForFunction(() => document.querySelector('.ws-footer .primary')?.textContent === 'Finalizar reparación')
   await setSession(receptionSession)
-  await page.goto(base + '/recepcion', { waitUntil: 'domcontentloaded' })
+  await page.goto(ui + '/recepcion', { waitUntil: 'domcontentloaded' })
   await page.waitForSelector('#queue-repuestos'); await page.click('#queue-repuestos')
   await page.click('[aria-label="Cambiar de perfil"]')
   await page.waitForFunction(name => [...document.querySelectorAll('[role="menuitem"]')].some(n => n.textContent.includes(name)), {}, techSession.user.name)
@@ -167,7 +183,7 @@ try {
   assert.ok(await page.$eval('[role="dialog"]', n => n.innerText.includes('tareas pendientes')))
   await page.screenshot({ path: 'test-results/reception/bell-desktop.png', fullPage: true })
   await page.keyboard.press('Escape')
-  await page.goto(base + '/metricas', { waitUntil: 'domcontentloaded' })
+  await page.goto(ui + '/metricas', { waitUntil: 'domcontentloaded' })
   await page.waitForSelector('.sc-metrics')
   const headings = await page.$$eval('.sc-metrics h2', nodes => nodes.map(n => n.textContent))
   assert.deepEqual(headings.slice(0, 3), ['Equipos recibidos', 'Entregas de los últimos 7 días', 'Ingresos por entregas'])
@@ -177,11 +193,73 @@ try {
   await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForSelector('.sc-metrics')
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 2), false)
   await page.screenshot({ path: 'test-results/reception/metrics-mobile.png', fullPage: true })
-  await page.goto(base + '/recepcion', { waitUntil: 'domcontentloaded' }); await page.waitForSelector('#queue-repuestos'); await page.click('#queue-repuestos')
-  await page.waitForSelector('.sc-parts-group')
-  await page.evaluate(() => { for (const node of document.querySelectorAll('.sc-parts-group')) node.open = true })
+  await page.goto(ui + '/recepcion', { waitUntil: 'domcontentloaded' }); await page.waitForSelector('#queue-repuestos'); await page.click('#queue-repuestos')
+  await page.waitForSelector('.sc-parts-equipment')
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 2), false)
   await page.screenshot({ path: 'test-results/reception/parts-mobile.png', fullPage: true })
+  const manyIds = []
+  for (let index = 0; index < 4; index++) {
+    const many = await makeOrder(`Tarjetas de prueba ${index + 1}`, 'Módulo, Batería')
+    await request(`/orders/${many.id}/parts/request`, 'POST', { requestId: randomUUID(), parts: ['Módulo', 'Batería', 'Pin de carga', 'Flex', 'Cámara', 'Micrófono', 'Parlante', 'Auricular'].map(name => ({ name, quantity: 1 })) }, techSession.token)
+    manyIds.push(many.id)
+  }
+  await page.waitForFunction(ids => ids.every(id => document.querySelector(`[data-parts-order="${id}"]`)), {}, manyIds)
+  for (const width of [1440, 390]) {
+    await page.setViewport({ width, height: 900 })
+    await page.evaluate(() => document.querySelector('.sc-parts-workspace').scrollTo(0, 0))
+    const point = await page.$eval('.sc-parts-workspace', node => { const rect = node.getBoundingClientRect(); return { x: rect.x + rect.width / 2, y: rect.y + 100 } })
+    await page.mouse.move(point.x, point.y)
+    await page.mouse.wheel({ deltaY: 20000 })
+    await page.waitForFunction(() => {
+      const workspace = document.querySelector('.sc-parts-workspace'), rect = workspace.getBoundingClientRect()
+      const last = workspace.querySelector('.sc-parts-equipment:last-child button').getBoundingClientRect()
+      return workspace.scrollTop > 0 && last.bottom <= rect.bottom + 1 && last.top >= rect.top
+    })
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 2), false)
+    await page.evaluate(() => document.querySelector('.sc-parts-workspace').scrollTo(0, 0))
+    await page.screenshot({ path: `test-results/reception/parts-many-${width}.png`, fullPage: true })
+  }
+  console.log('✓ Muchas tarjetas con ocho repuestos: desplazamiento real hasta el último botón en PC y celular.')
+  const retryOrder = await makeOrder('A30', 'Módulo, Batería')
+  await request(`/orders/${retryOrder.id}/parts/request`, 'POST', { requestId: randomUUID(), parts: [{ name: 'Módulo', quantity: 1 }, { name: 'Batería', quantity: 1 }] }, techSession.token)
+  const retryPage = await browser.newPage(), attempts = []
+  retryPage.setDefaultTimeout(15000)
+  retryPage.on('pageerror', error => errors.push(error.message))
+  await retryPage.evaluateOnNewDocument(session => localStorage.setItem('service_session_v1', JSON.stringify(session)), receptionSession)
+  await retryPage.setRequestInterception(true)
+  retryPage.on('request', async intercepted => {
+    try {
+      const pathname = new URL(intercepted.url()).pathname
+      if (pathname === '/api/events') return await intercepted.respond({ status: 204 })
+      if (pathname !== `/api/orders/${retryOrder.id}/parts/handoff` || intercepted.method() !== 'POST') return await intercepted.continue()
+      const body = JSON.parse(intercepted.postData())
+      attempts.push(body)
+      const saved = await request(`/orders/${retryOrder.id}/parts/handoff`, 'POST', body, receptionSession.token)
+      if (attempts.length === 1) {
+        // La entrega se guarda, otra persona la corrige y esta pestaña pierde la respuesta original.
+        for (const p of body.parts) await request(`/orders/${retryOrder.id}/parts/${p.partId}/movements`, 'POST', { id: randomUUID(), kind: 'entrega', quantity: p.handedQty - p.quantity, reversesId: p.id }, otherSession.token)
+        return await intercepted.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Respuesta interrumpida en prueba.' }) })
+      }
+      await intercepted.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(saved) })
+    } catch (error) { errors.push(error.message); await intercepted.abort().catch(() => {}) }
+  })
+  await retryPage.goto(ui + '/recepcion', { waitUntil: 'domcontentloaded' })
+  await retryPage.waitForSelector('#queue-repuestos'); await retryPage.click('#queue-repuestos')
+  const retrySelector = `[data-parts-order="${retryOrder.id}"]`
+  await retryPage.waitForSelector(retrySelector)
+  await retryPage.click(`${retrySelector} button`)
+  await retryPage.waitForFunction(selector => document.querySelector(`${selector} [role=alert]`)?.textContent.includes('Respuesta interrumpida'), {}, retrySelector)
+  await retryPage.click(`${retrySelector} button`)
+  await retryPage.waitForFunction(selector => document.querySelector(`${selector} [role=alert]`)?.textContent.includes('La entrega anterior fue corregida'), {}, retrySelector)
+  await retryPage.click(`${retrySelector} button`)
+  await retryPage.waitForSelector(retrySelector, { hidden: true })
+  assert.equal(attempts.length, 3)
+  assert.deepEqual(attempts[0], attempts[1], 'La respuesta perdida se reintenta con los mismos identificadores.')
+  assert.notEqual(attempts[2].parts[0].id, attempts[1].parts[0].id, 'Después de una corrección se puede registrar una nueva entrega.')
+  const retrySaved = (await request(`/orders/${retryOrder.id}`)).order
+  assert.ok(retrySaved.sparePartsLog.every(p => p.handedQty === 1 && p.movements.length === 3))
+  await retryPage.close()
   assert.deepEqual(errors, [])
-  console.log('✓ Navegador: error de acceso bajo botón, selección de módulo, solicitud, campana, grupos A10/A10s, métricas y móvil sin desbordes.')
+  console.log('✓ Navegador: respuesta perdida y entrega corregida; reintento sin duplicados y nueva confirmación sin quedar atascado.')
+  console.log('✓ Navegador: error de acceso bajo botón, solicitud, campana, equipos A10/A10s, iconos, entrega conjunta en un paso, métricas y móvil sin desbordes.')
 } finally { await browser.close() }

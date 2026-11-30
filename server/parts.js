@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { partName, partProgress, partStatus, validPartQuantities, partHasHistory } from '../shared/parts.js'
+import { partName, partProgress, partStatus, validPartQuantities, partHasHistory, canManageParts } from '../shared/parts.js'
 import { repairKey } from '../shared/intake.js'
 
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }) }
@@ -21,10 +21,16 @@ export function createPartsService({ commit, audit, orderInclude, decorateOrder 
       const reception = ['admin', 'recepcion'].includes(user.role)
       const own = user.role === 'admin' || user.role === 'tecnico' && order.assignedTo === user.id
       if (!reception && !own) fail(403, 'Solo el técnico asignado puede gestionar sus repuestos.')
-      if (order.isLegacy || !['recibido', 'en_revision', 'en_reparacion', 'falta_repuestos', 'presupuesto'].includes(order.status)) fail(409, 'Esta orden ya no admite movimientos de repuestos.')
+      if (!canManageParts(order)) fail(409, 'Esta orden ya no admite movimientos de repuestos.')
       const history = async note => {
         await db.order.update({ where: { id: orderId }, data: { history: { create: { status: order.status, by: user.id, note } } } })
         await audit('update', 'order-parts', orderId, user.id, note, db)
+      }
+      const recordMovement = async (part, movement, recipient) => {
+        const data = movePart(part, movement.kind, movement.quantity)
+        await db.orderSparePart.update({ where: { id: part.id }, data })
+        await db.sparePartMovement.create({ data: { id: movement.id, partId: part.id, kind: movement.kind, quantity: movement.quantity, by: user.id, byName: user.name, recipientId: recipient?.id || null, recipientName: recipient?.name || null, reversesId: movement.reversesId || null } })
+        return data
       }
       if (action === 'request') {
         if (!own) fail(403, 'Solo el técnico asignado puede solicitar repuestos.')
@@ -38,7 +44,7 @@ export function createPartsService({ commit, audit, orderInclude, decorateOrder 
           if (previous.orderId !== orderId || previous.userId !== user.id || previous.fingerprint !== fingerprint) fail(409, 'La solicitud ya se utilizó con otros datos.')
           return order
         }
-        if (!['en_reparacion', 'falta_repuestos'].includes(order.status)) fail(409, 'Iniciá la reparación antes de solicitar repuestos.')
+        if (!['en_revision', 'en_reparacion', 'falta_repuestos'].includes(order.status)) fail(409, 'Iniciá la revisión o la reparación antes de solicitar repuestos.')
         const added = []
         for (const part of parts) {
           const existing = order.spareParts.find(p => !p.archived && p.handedQty !== p.quantity && repairKey(p.name) === repairKey(part.name))
@@ -50,11 +56,33 @@ export function createPartsService({ commit, audit, orderInclude, decorateOrder 
           added.push(`${part.name} (${part.quantity})`)
         }
         await db.orderPartsRequest.create({ data: { id: input.requestId, orderId, userId: user.id, fingerprint } })
-        if (order.status !== 'falta_repuestos') {
+        // En revisión la orden sigue su curso; solo se detiene la reparación ya iniciada.
+        if (order.status === 'en_reparacion') {
           await db.order.update({ where: { id: orderId }, data: { status: 'falta_repuestos' } })
           order.status = 'falta_repuestos'
         }
         if (added.length) await history(`Repuestos solicitados: ${added.join(', ')}`)
+      } else if (action === 'handoff') {
+        if (!reception) fail(403, 'Solo recepción o administración pueden confirmar la entrega.')
+        if (typeof input.recipientId !== 'string' || !Array.isArray(input.parts) || !input.parts.length || input.parts.length > 1000) fail(400, 'Entrega de repuestos inválida.')
+        const parts = input.parts
+        if (parts.some(p => !p || typeof p.partId !== 'string' || !uuid(p.id) || typeof p.name !== 'string' || !Number.isInteger(p.quantity) || p.quantity < 1 || p.quantity > 2147483647 || !Number.isInteger(p.handedQty) || p.handedQty < 0 || p.handedQty >= p.quantity) || new Set(parts.map(p => p.partId)).size !== parts.length || new Set(parts.map(p => p.id)).size !== parts.length) fail(400, 'Revisá los repuestos de la entrega.')
+        let recorded = 0
+        for (const p of parts) {
+          const previous = await db.sparePartMovement.findUnique({ where: { id: p.id } })
+          if (!previous) continue
+          if (previous.partId !== p.partId || previous.by !== user.id || previous.kind !== 'entrega' || previous.quantity !== p.quantity - p.handedQty || previous.recipientId !== input.recipientId || previous.reversesId || !order.spareParts.some(part => part.id === p.partId)) fail(409, 'La entrega ya se utilizó con otros datos.')
+          recorded++
+        }
+        if (recorded === parts.length) return order
+        if (recorded) fail(409, 'La entrega cambió. Actualizá la lista antes de confirmar.')
+        if (!order.assignedTo || order.assignedTo !== input.recipientId) fail(409, 'Cambió el técnico asignado. Revisá quién recibe los repuestos.')
+        const recipient = await db.user.findUnique({ where: { id: order.assignedTo } })
+        if (!recipient?.active || recipient.role !== 'tecnico') fail(409, 'Asigná un técnico activo antes de registrar la entrega.')
+        const pending = order.spareParts.filter(p => !p.archived && partProgress(p).pending > 0)
+        if (pending.length !== parts.length || parts.some(p => !pending.some(current => current.id === p.partId && current.name === p.name && current.quantity === p.quantity && partProgress(current).handed === p.handedQty))) fail(409, 'Cambiaron los repuestos o sus cantidades. Actualizá la lista antes de confirmar.')
+        for (const p of parts) await recordMovement(pending.find(part => part.id === p.partId), { id: p.id, kind: 'entrega', quantity: p.quantity - p.handedQty }, recipient)
+        await history(`Repuestos entregados al técnico: ${parts.map(p => `${p.name} (${p.quantity - p.handedQty})`).join(', ')} · ${recipient.name}`)
       } else {
         const part = order.spareParts.find(p => p.id === input.partId)
         if (!part || part.archived) fail(404, 'Solicitud de repuesto no encontrada.')
@@ -79,9 +107,7 @@ export function createPartsService({ commit, audit, orderInclude, decorateOrder 
             if (!source || source.partId !== part.id || source.reversesId || source.kind !== input.kind || source.quantity !== -input.quantity) fail(400, 'Corrección inválida. Elegí el movimiento original.')
             if (await db.sparePartMovement.findUnique({ where: { reversesId: source.id } })) fail(409, 'Ese movimiento ya fue corregido.')
           } else if (input.quantity <= 0) fail(400, 'La cantidad debe ser positiva.')
-          const data = movePart(part, input.kind, input.quantity)
-          await db.orderSparePart.update({ where: { id: part.id }, data })
-          await db.sparePartMovement.create({ data: { id: input.id, partId: part.id, kind: input.kind, quantity: input.quantity, by: user.id, byName: user.name, recipientId: recipient?.id || null, recipientName: recipient?.name || null, reversesId: input.reversesId || null } })
+          const data = await recordMovement(part, input, recipient)
           const waitingAgain = input.reversesId && order.status === 'en_reparacion' && partProgress({ ...part, ...data }).pending > 0
           if (waitingAgain) {
             await db.order.update({ where: { id: orderId }, data: { status: 'falta_repuestos' } })
@@ -120,6 +146,7 @@ export function createPartsService({ commit, audit, orderInclude, decorateOrder 
   }
   function register(app, auth) {
     app.post('/api/orders/:id/parts/request', auth, handler(req => execute(req.params.id, req.user, 'request', req.body)))
+    app.post('/api/orders/:id/parts/handoff', auth, handler(req => execute(req.params.id, req.user, 'handoff', req.body)))
     app.post('/api/orders/:id/parts/:partId/movements', auth, handler(req => execute(req.params.id, req.user, 'movement', { ...req.body, partId: req.params.partId })))
     app.put('/api/orders/:id/parts/:partId', auth, handler(req => execute(req.params.id, req.user, 'edit', { ...req.body, partId: req.params.partId })))
     app.delete('/api/orders/:id/parts/:partId', auth, handler(req => execute(req.params.id, req.user, 'remove', { ...req.body, partId: req.params.partId })))

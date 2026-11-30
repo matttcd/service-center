@@ -6,17 +6,30 @@ import { WorkspaceContext } from '../../src/context/workspace.js'
 import { DEVICE_TYPES } from '../../shared/fsm.js'
 
 // Portals and remote providers need a browser; keep the actual form and field components.
-const saveFixture = vi.hoisted(() => ({ submit: null, error: null, updated: null }))
+const saveFixture = vi.hoisted(() => ({ submit: null, error: null, updated: null, role: 'admin' }))
 vi.mock('../../src/components/Modal.jsx', () => ({ default: ({ open, children }) => {
   if (open && children?.type === 'form') saveFixture.submit = children.props.onSubmit
   return open ? <div>{children}</div> : null
 } }))
-vi.mock('../../src/context/AuthContext.jsx', () => ({ useAuth: () => ({ currentUser: { id: 'admin', role: 'admin' } }) }))
+vi.mock('../../src/context/AuthContext.jsx', () => ({ useAuth: () => ({ currentUser: { id: 'admin', role: saveFixture.role } }) }))
 vi.mock('../../src/context/DataContext.jsx', () => ({ useData: () => ({ customers: [], catalog: { brands: [], models: [] }, catalogLists: {}, addCustomer: async () => ({ id: 'customer' }), addOrder: async () => { throw saveFixture.error }, updateOrder: async (_id, payload) => { saveFixture.updated = payload; return { order: payload } } }) }))
 
 const render = (values = {}, show = () => {}) => renderToStaticMarkup(<NotificationContext.Provider value={{ show, dismiss() {} }}><WorkspaceContext.Provider value={{ state: { 'draft:new-order': { values } }, write() {} }}><OrderForm open onClose={() => {}} onCreated={() => {}} /></WorkspaceContext.Provider></NotificationContext.Provider>)
 
 describe('Accesibilidad del ingreso real', () => {
+  it('recepción puede ver y editar el importe de un equipo ingresado a revisión con diagnóstico cargado', async () => {
+    const customer = { id: 'customer', fullName: 'Ana Pérez', dni: '12345678', address: 'Calle 123', phone: '', phone2: '', phone3: '' }
+    const order = { id: 'review-budget', status: 'presupuesto', customerId: customer.id, deviceType: 'Celular', brand: 'Samsung', model: 'Galaxy A04e', conditions: 'Apagado', accessories: 'Sin Accesorios', noPin: true, pin: '', pattern: [], noContact: true, diagnosisType: 'revision', fix: 'Módulo, Limpieza', price: 45000, advance: 0, issue: 'Entra apagado', isSimpleService: false, isExternal: false }
+    saveFixture.updated = null
+    saveFixture.role = 'recepcion'
+    try {
+      const html = renderToStaticMarkup(<NotificationContext.Provider value={{ show() {}, dismiss() {} }}><WorkspaceContext.Provider value={{ state: { 'draft:edit-order:review-budget': { values: { price: '70000' } } }, write() {} }}><OrderForm open order={order} customer={customer} onClose={() => {}} onUpdated={() => {}} /></WorkspaceContext.Provider></NotificationContext.Provider>)
+      expect(html).toContain('Presupuesto ($) *')
+      expect(html).toMatch(/data-intake-field="price"[^>]*value="70\.000"/)
+      await saveFixture.submit({ preventDefault() {} })
+      expect(saveFixture.updated).toEqual({ price: 70000, expected: { price: 45000, status: 'presupuesto' } })
+    } finally { saveFixture.role = 'admin' }
+  })
   it('permite editar notas de una orden pendiente de presupuestar sin exigir un importe nuevo', async () => {
     const customer = { id: 'customer', fullName: 'Ana Pérez', dni: '12345678', address: 'Calle 123', phone: '111234', phone2: '', phone3: '' }
     const order = { id: 'pending', status: 'presupuesto', customerId: customer.id, deviceType: 'Celular', brand: 'Xiaomi', model: 'Redmi 13c', conditions: 'Sin observaciones', accessories: 'Sin accesorios', noPin: true, pin: '', pattern: [], noContact: false, diagnosisType: 'visible', fix: 'Placa', price: 0, advance: 5000, issue: 'Revisar carga', isSimpleService: false, isExternal: false }

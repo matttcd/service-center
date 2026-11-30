@@ -274,6 +274,7 @@ export function DataProvider({ children }) {
   const registerExternalReturn = (orderId, fields) => run(api(`/orders/${orderId}/external-return`, { method: 'POST', body: fields }))
   const requestParts = (orderId, body) => run(api(`/orders/${orderId}/parts/request`, { method: 'POST', body }))
   const movePart = (orderId, partId, body) => run(api(`/orders/${orderId}/parts/${partId}/movements`, { method: 'POST', body }))
+  const handoffParts = (orderId, body) => run(api(`/orders/${orderId}/parts/handoff`, { method: 'POST', body }))
   const updatePart = (orderId, partId, body) => run(api(`/orders/${orderId}/parts/${partId}`, { method: 'PUT', body }))
   const removePart = (orderId, partId, expected) => run(api(`/orders/${orderId}/parts/${partId}`, { method: 'DELETE', body: { expected } }))
 
@@ -425,6 +426,7 @@ export function DataProvider({ children }) {
     registerExternalReturn,
     requestParts,
     movePart,
+    handoffParts,
     updatePart,
     removePart,
     editNote,

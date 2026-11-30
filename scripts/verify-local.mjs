@@ -60,6 +60,7 @@ database.stop = async () => {
   database.process = undefined
 }
 let server
+let frontend
 let serverLog = ''
 async function run(file, args, env) {
   const child = spawn(file, args, { cwd: root, env, windowsHide: true, stdio: 'inherit' })
@@ -117,12 +118,12 @@ try {
   await startServer(env)
   console.log('Migraciones y arranque de producción correctos. Ejecutando circuito completo…')
   await run(process.execPath, ['--test', 'tests/integration/workflow.mjs'], { ...env, VERIFY_URL: 'http://127.0.0.1:8181' })
-  if (process.argv.includes('--external-return')) {
+  if (!process.argv.includes('--api-only') && process.argv.includes('--external-return')) {
     const returnEnv = { ...env, VERIFY_URL: 'http://127.0.0.1:8181', VERIFY_ADMIN_PASSWORD: 'Verification-admin-2026' }
     await run(process.execPath, ['tests/integration/external-return-api.mjs'], returnEnv)
     await run(process.execPath, ['tests/integration/external-return-browser.mjs'], returnEnv)
   }
-  if (!process.argv.includes('--reception')) await run(process.execPath, ['tests/integration/order-photos.mjs', '--browser', '--large-backup'], { ...env, VERIFY_URL: 'http://127.0.0.1:8181' })
+  if (!process.argv.includes('--api-only') && !process.argv.includes('--reception')) await run(process.execPath, ['tests/integration/order-photos.mjs', '--browser', '--large-backup'], { ...env, VERIFY_URL: 'http://127.0.0.1:8181' })
   await stopServer()
   await database.createDatabase('service_center_verify_legacy')
   const legacyEnv = { ...env, DATABASE_URL: env.DATABASE_URL.replace('/service_center_verify', '/service_center_verify_legacy') }
@@ -188,13 +189,36 @@ try {
     console.log('✓ El nombre histórico no se modifica y la solicitud retirada conserva sus movimientos en la orden.')
 
   } finally { await legacy.end() }
-  if (process.argv.includes('--reception')) {
+  if (!process.argv.includes('--api-only') && (process.argv.includes('--reception') || process.argv.includes('--parts-development'))) {
     await stopServer()
     await database.createDatabase('service_center_verify_reception')
-    await startServer({ ...env, DATABASE_URL: env.DATABASE_URL.replace('/service_center_verify', '/service_center_verify_reception') })
-    await run(process.execPath, ['tests/integration/reception-parts-browser.mjs'], { ...env, VERIFY_URL: 'http://127.0.0.1:8181' })
+    const receptionEnv = { ...env, DATABASE_URL: env.DATABASE_URL.replace('/service_center_verify', '/service_center_verify_reception'), VERIFY_URL: 'http://127.0.0.1:8181' }
+    await startServer(receptionEnv)
+    if (process.argv.includes('--parts-development')) {
+      await new Promise((resolve, reject) => {
+        const socket = net.createServer()
+        socket.once('error', () => reject(new Error('El puerto de desarrollo de prueba 5177 está ocupado.')))
+        socket.listen(5177, '127.0.0.1', () => socket.close(resolve))
+      })
+      frontend = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', '5177', '--strictPort'], { cwd: root, windowsHide: true, env: { ...receptionEnv, NODE_ENV: 'development', VITE_API_TARGET: receptionEnv.VERIFY_URL, VITE_CACHE_DIR: path.join(temporary, 'vite-cache') }, stdio: ['ignore', 'pipe', 'pipe'] })
+      let frontendLog = ''
+      frontend.stdout.on('data', chunk => { frontendLog = (frontendLog + chunk).slice(-6000) })
+      frontend.stderr.on('data', chunk => { frontendLog = (frontendLog + chunk).slice(-6000) })
+      let ready = false
+      for (let attempt = 0; attempt < 60; attempt++) {
+        if (frontend.exitCode !== null) break
+        const response = await fetch('http://127.0.0.1:5177').catch(() => null)
+        if (response?.ok && (await response.text()).includes('/@vite/client')) { ready = true; break }
+        await delay(500)
+      }
+      if (!ready) throw new Error(`No arrancó Vite de pruebas: ${frontendLog}`)
+      receptionEnv.UI_URL = 'http://127.0.0.1:5177'
+      console.log('Probando Repuestos en Vite de desarrollo (:5177), conectado únicamente a la base descartable.')
+    }
+    await run(process.execPath, ['tests/integration/reception-parts-browser.mjs'], receptionEnv)
+    await run(process.execPath, ['tests/integration/parts-handoff-api.mjs'], { ...receptionEnv, VERIFY_ADMIN_PASSWORD: 'Reception-verified-2026' })
   }
-  if (process.argv.includes('--ui')) {
+  if (!process.argv.includes('--api-only') && process.argv.includes('--ui')) {
     await stopServer()
     await database.createDatabase('service_center_verify_ui')
     await startServer({ ...env, DATABASE_URL: env.DATABASE_URL.replace('/service_center_verify', '/service_center_verify_ui') })
@@ -224,6 +248,7 @@ try {
     await new Promise((resolve) => { process.once('SIGINT', resolve); process.once('SIGTERM', resolve) })
   }
 } finally {
+  if (frontend && frontend.exitCode === null && frontend.signalCode === null) { const closed = once(frontend, 'exit'); frontend.kill('SIGTERM'); await closed }
   await stopServer()
   await database.stop()
   // Verifica el destino antes de eliminar recursivamente en Windows.

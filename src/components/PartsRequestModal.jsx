@@ -28,7 +28,7 @@ export default function PartsRequestModal({ open, onClose, order, draft, onDraft
   }
   return <Modal open={open} onClose={onClose} title="Necesito repuestos">
     <form className="ws-form" onSubmit={save}>
-      <p className="sc-secondary">Elegí las piezas. La reparación quedará en espera de repuestos.</p>
+      <p className="sc-secondary">{order.status === 'en_revision' ? 'Elegí las piezas. La orden sigue en revisión; la reparación no podrá iniciarse hasta que se entreguen.' : 'Elegí las piezas. La reparación quedará en espera de repuestos.'}</p>
       <fieldset disabled={busy}><legend>Repuestos necesarios</legend>
         <WorkPicker type="part" options={options} selected={fields.parts.map(p => p.name)} onChange={names => patch(names.map(name => fields.parts.find(p => p.name === name) || { name, quantity: 1 }))} />
       </fieldset>

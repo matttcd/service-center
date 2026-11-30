@@ -454,7 +454,7 @@ app.get('/api/bootstrap', auth, async (req, res) => {
 // deviceType opcional: si viene, filtra marcas y modelos a ese tipo de dispositivo.
 async function loadCatalog(deviceType) {
   const type = deviceType && deviceType !== 'Otro' ? String(deviceType).trim() : null
-  const [brands, models, accessories, conditions, fixes, config] = await Promise.all([
+  const [brands, models, accessories, conditions, fixes, config, usage] = await Promise.all([
     type ? prisma.catalogModel.findMany({ where: { deviceType: type }, distinct: ['brand'] })
            .then((rows) => prisma.catalogBrand.findMany({ where: { name: { in: rows.map((r) => r.brand) } } }))
          : prisma.catalogBrand.findMany(),
@@ -464,12 +464,18 @@ async function loadCatalog(deviceType) {
     prisma.catalogCondition.findMany(),
     prisma.catalogFix.findMany(),
     loadConfigValue('main'),
+    prisma.order.groupBy({ by: ['brand', 'model', 'deviceType'], where: { deletedAt: null, ...(type ? { deviceType: type } : {}) }, _count: { _all: true } }),
   ])
+  const brandUsage = new Map(), modelUsage = new Map()
+  for (const row of usage) {
+    brandUsage.set(row.brand, (brandUsage.get(row.brand) || 0) + row._count._all)
+    modelUsage.set(JSON.stringify([row.brand, row.model, row.deviceType]), row._count._all)
+  }
   const terms = config?.terms ? config.terms : DEFAULT_LISTS.terms
   const externalTechnicians = config?.externalTechnicians ?? DEFAULT_LISTS.externalTechnicians
   return {
-    brands: [...brands].sort((a, b) => b.usage - a.usage || a.name.localeCompare(b.name)),
-    models: [...models].sort((a, b) => b.usage - a.usage || a.name.localeCompare(b.name)),
+    brands: brands.map(brand => ({ ...brand, usage: brandUsage.get(brand.name) || 0 })).sort((a, b) => b.usage - a.usage || a.name.localeCompare(b.name)),
+    models: models.map(model => ({ ...model, usage: modelUsage.get(JSON.stringify([model.brand, model.name, model.deviceType])) || 0 })).sort((a, b) => b.usage - a.usage || a.name.localeCompare(b.name)),
     accessories: accessories.map((a) => a.name),
     conditions: [...new Set(conditions.map((c) => sentenceCase(c.name)))],
     fixes: uniqueRepairs([...fixes].sort((a, b) => b.usage - a.usage || a.name.localeCompare(b.name)).map((f) => f.name)),
@@ -1749,7 +1755,10 @@ app.get('/api/actividad', auth, async (req, res) => {
 
 // ---------- Métricas para administración y recepción ----------
 app.get('/api/metrics', auth, receptionOnly, async (req, res) => {
-  const orders = await prisma.order.findMany({ where: { deletedAt: null } })
+  const orders = await prisma.order.findMany({
+    where: { deletedAt: null },
+    include: { history: { where: { status: 'entregado' }, select: { at: true } } },
+  })
   const today = todayISO()
 
   const startOfWeek = toISODate(new Date(now().getFullYear(), now().getMonth(), now().getDate() - ((now().getDay() + 6) % 7)))
@@ -1758,11 +1767,19 @@ app.get('/api/metrics', auth, receptionOnly, async (req, res) => {
   const dateOf = businessDate
   const createdAtDate = (o) => businessDate(o.createdAt)
   const intakeOrders = orders.filter((order) => !order.isLegacy)
+  // El reingreso por garantía reutiliza la orden: el ingreso se cuenta en la primera entrega, no en la reentrega.
+  const deliveredDate = new Map(orders.map((o) => [o.id, o.history?.length
+    ? o.history.reduce((first, entry) => entry.at < first ? entry.at : first, o.history[0].at)
+    : o.deliveredAt]))
+  const incomeBetween = (from, to) => sumPrice(orders.filter((o) => {
+    const date = dateOf(deliveredDate.get(o.id))
+    return date && date >= from && date <= to
+  }))
 
   const income = {
-    today: sumPrice(orders.filter((o) => dateOf(o.deliveredAt) === today)),
-    week: sumPrice(orders.filter((o) => dateOf(o.deliveredAt) >= startOfWeek && dateOf(o.deliveredAt) <= today)),
-    month: sumPrice(orders.filter((o) => dateOf(o.deliveredAt) >= startOfMonth && dateOf(o.deliveredAt) <= today)),
+    today: incomeBetween(today, today),
+    week: incomeBetween(startOfWeek, today),
+    month: incomeBetween(startOfMonth, today),
   }
 
   const users = await prisma.user.findMany()

@@ -12,13 +12,14 @@ import { receptionQueue } from '../../shared/order-workspace.js'
 const { db } = vi.hoisted(() => ({ db: {
   user: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), update: vi.fn(), create: vi.fn() },
   customer: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), create: vi.fn() },
-  order: { findUnique: vi.fn(), findMany: vi.fn(), count: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+  order: { findUnique: vi.fn(), findMany: vi.fn(), groupBy: vi.fn(), count: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
   config: { findUnique: vi.fn(), upsert: vi.fn() },
   catalogFix: { upsert: vi.fn(), findMany: vi.fn(), createMany: vi.fn(), deleteMany: vi.fn() }, auditLog: { create: vi.fn() },
-  catalogCondition: { deleteMany: vi.fn(), createMany: vi.fn() },
+  catalogCondition: { findMany: vi.fn(), deleteMany: vi.fn(), createMany: vi.fn() },
+  catalogAccessory: { findMany: vi.fn() },
   orderCounter: { upsert: vi.fn() },
-  catalogBrand: { upsert: vi.fn() },
-  catalogModel: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
+  catalogBrand: { findMany: vi.fn(), upsert: vi.fn() },
+  catalogModel: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
   $transaction: vi.fn(), $queryRaw: vi.fn(),
   orderPhoto: { findMany: vi.fn(), findUnique: vi.fn(), count: vi.fn(), create: vi.fn(), delete: vi.fn() },
   orderSparePart: { create: vi.fn(), update: vi.fn() },
@@ -78,15 +79,100 @@ beforeEach(async () => {
   db.order.updateMany.mockResolvedValue({ count: 1 })
   db.order.update.mockResolvedValue(order())
   db.order.findUnique.mockResolvedValue(order())
+  db.order.groupBy.mockResolvedValue([])
   db.orderPhoto.findUnique.mockResolvedValue(null)
   db.orderPhoto.count.mockResolvedValue(0)
   db.orderPhoto.create.mockImplementation(async ({ data }) => { const { image: _image, thumbnail: _thumbnail, hash: _hash, ...metadata } = data; return metadata })
   db.catalogFix.findMany.mockResolvedValue([])
+  db.catalogBrand.findMany.mockResolvedValue([])
+  db.catalogModel.findMany.mockResolvedValue([])
+  db.catalogAccessory.findMany.mockResolvedValue([])
+  db.catalogCondition.findMany.mockResolvedValue([])
   sendLabel.mockResolvedValue({ ok: true })
   token = (await post('/auth/login', { profileId: user.id, password })).body.token
 })
 
 describe('API HTTP: contratos y seguridad (persistencia simulada)', () => {
+  it('ordena modelos y marcas por las órdenes vigentes y no por contadores antiguos', async () => {
+    db.catalogBrand.findMany.mockResolvedValue([{ name: 'Samsung', usage: 0 }, { name: 'Motorola', usage: 100 }])
+    db.catalogModel.findMany.mockResolvedValue([
+      { id: 'a22', brand: 'Samsung', name: 'Galaxy A22', deviceType: 'Celular', usage: 99 },
+      { id: 'a06', brand: 'Samsung', name: 'Galaxy A06', deviceType: 'Celular', usage: 0 },
+      { id: 'a04', brand: 'Samsung', name: 'Galaxy A04', deviceType: 'Celular', usage: 4 },
+      { id: 'g22', brand: 'Motorola', name: 'Moto G22', deviceType: 'Celular', usage: 90 },
+    ])
+    db.order.groupBy.mockResolvedValue([
+      { brand: 'Samsung', model: 'Galaxy A06', deviceType: 'Celular', _count: { _all: 5 } },
+      { brand: 'Samsung', model: 'Galaxy A04', deviceType: 'Celular', _count: { _all: 4 } },
+      { brand: 'Samsung', model: 'Galaxy A22', deviceType: 'Celular', _count: { _all: 3 } },
+      { brand: 'Motorola', model: 'Moto G22', deviceType: 'Celular', _count: { _all: 3 } },
+    ])
+    const result = await request('/catalog?deviceType=Celular')
+    expect(result.status).toBe(200)
+    expect(result.body.models.map(({ name, usage }) => [name, usage])).toEqual([['Galaxy A06', 5], ['Galaxy A04', 4], ['Galaxy A22', 3], ['Moto G22', 3]])
+    expect(result.body.brands.map(({ name, usage }) => [name, usage])).toEqual([['Samsung', 12], ['Motorola', 3]])
+    expect(db.order.groupBy).toHaveBeenCalledWith({ by: ['brand', 'model', 'deviceType'], where: { deletedAt: null, deviceType: 'Celular' }, _count: { _all: true } })
+  })
+  it('distingue la frecuencia de modelos homónimos por marca y tipo, manteniendo los no usados en el catálogo', async () => {
+    db.catalogModel.findMany.mockResolvedValue([
+      { brand: 'Samsung', name: 'A15', deviceType: 'Celular', usage: 40 },
+      { brand: 'Samsung', name: 'A15', deviceType: 'Tablet', usage: 40 },
+      { brand: 'Otra', name: 'A15', deviceType: 'Celular', usage: 40 },
+      { brand: 'Samsung', name: 'A16', deviceType: 'Celular', usage: 40 },
+    ])
+    db.order.groupBy.mockResolvedValue([
+      { brand: 'Samsung', model: 'A15', deviceType: 'Celular', _count: { _all: 2 } },
+      { brand: 'Samsung', model: 'A15', deviceType: 'Tablet', _count: { _all: 7 } },
+      { brand: 'Otra', model: 'A15', deviceType: 'Celular', _count: { _all: 1 } },
+    ])
+    const result = await request('/catalog')
+    expect(result.status).toBe(200)
+    expect(result.body.models.map(({ brand, deviceType, usage }) => [brand, deviceType, usage])).toEqual([['Samsung', 'Tablet', 7], ['Samsung', 'Celular', 2], ['Otra', 'Celular', 1], ['Samsung', 'Celular', 0]])
+    expect(db.order.groupBy).toHaveBeenCalledWith({ by: ['brand', 'model', 'deviceType'], where: { deletedAt: null }, _count: { _all: true } })
+  })
+  const handoffParts = [
+    { partId: 'module', id: 'b925ba9a-025c-407e-8016-9813c6b07387', name: 'Módulo', quantity: 3, handedQty: 1 },
+    { partId: 'battery', id: 'e7751545-1b9a-49c6-8234-4749f952860d', name: 'Batería', quantity: 1, handedQty: 0 },
+  ]
+  const prepareHandoff = () => {
+    user.role = 'recepcion'
+    db.user.findUnique.mockImplementation(async ({ where }) => where.id === 'tech' ? { id: 'tech', name: 'Isa', role: 'tecnico', active: true } : user)
+    db.order.findUnique.mockResolvedValue(order({ status: 'falta_repuestos', assignedTo: 'tech', spareParts: handoffParts.map(p => ({ ...p, id: p.partId, orderedQty: 0, receivedQty: 0, localQty: 0 })) }))
+  }
+  it('un botón entrega todos los pendientes al técnico, conservando parciales anteriores e historial', async () => {
+    prepareHandoff()
+    expect((await post('/orders/order-1/parts/handoff', { recipientId: 'tech', parts: handoffParts })).status).toBe(200)
+    expect(db.orderSparePart.update.mock.calls.map(([arg]) => arg.data.handedQty)).toEqual([3, 1])
+    expect(db.sparePartMovement.create.mock.calls.map(([arg]) => arg.data.quantity)).toEqual([2, 1])
+    for (const [arg] of db.sparePartMovement.create.mock.calls) expect(arg.data).toMatchObject({ recipientId: 'tech', recipientName: 'Isa', by: user.id, kind: 'entrega' })
+    expect(db.order.update.mock.calls.at(-1)[0].data.history.create.note).toContain('Módulo (2), Batería (1)')
+    expect(db.$queryRaw).toHaveBeenCalled()
+  })
+  it.each(['recipient', 'quantity', 'name', 'added', 'missing', 'duplicate', 'role'])('rechaza entrega conjunta obsoleta o inválida: %s, sin entregar ninguna pieza', async kind => {
+    prepareHandoff()
+    let parts = handoffParts.map(p => ({ ...p })), recipientId = 'tech'
+    if (kind === 'recipient') recipientId = 'other'
+    if (kind === 'quantity') parts[1].quantity = 2
+    if (kind === 'name') parts[1].name = 'Pantalla'
+    if (kind === 'missing') parts.pop()
+    if (kind === 'added') parts.push({ ...parts[0], partId: 'extra', id: '567a67e4-e377-4889-a2ce-5b150fe2cdb0' })
+    if (kind === 'duplicate') parts[1] = parts[0]
+    if (kind === 'role') { user.role = 'tecnico'; db.order.findUnique.mockResolvedValue(order({ status: 'falta_repuestos', assignedTo: user.id, spareParts: [] })) }
+    const response = await post('/orders/order-1/parts/handoff', { recipientId, parts })
+    expect(response.status).toBe(kind === 'role' ? 403 : ['duplicate'].includes(kind) ? 400 : 409)
+    expect(db.orderSparePart.update).not.toHaveBeenCalled()
+    expect(db.sparePartMovement.create).not.toHaveBeenCalled()
+  })
+  it('un reintento de la misma entrega conjunta no duplica movimientos ni historial', async () => {
+    prepareHandoff()
+    db.sparePartMovement.findUnique.mockImplementation(async ({ where }) => {
+      const p = handoffParts.find(p => p.id === where.id)
+      return p ? { id: p.id, partId: p.partId, kind: 'entrega', quantity: p.quantity - p.handedQty, by: user.id, recipientId: 'tech', reversesId: null } : null
+    })
+    expect((await post('/orders/order-1/parts/handoff', { recipientId: 'tech', parts: handoffParts })).status).toBe(200)
+    expect(db.orderSparePart.update).not.toHaveBeenCalled()
+    expect(db.order.update).not.toHaveBeenCalled()
+  })
   it('recepción entrega directamente un repuesto al técnico y no crea llegadas ficticias', async () => {
     user.role = 'recepcion'
     db.user.findUnique.mockImplementation(async ({ where }) => where.id === 'tech' ? { id: 'tech', name: 'Técnico', role: 'tecnico', active: true } : user)
@@ -99,6 +185,16 @@ describe('API HTTP: contratos y seguridad (persistencia simulada)', () => {
     db.sparePartMovement.findUnique.mockResolvedValue({ ...body, by: user.id, partId: 'part', reversesId: null })
     expect((await post('/orders/order-1/parts/part/movements', body)).status).toBe(200)
     expect(db.orderSparePart.update).toHaveBeenCalledTimes(1)
+  })
+  it('el técnico puede pedir repuestos durante la revisión sin sacar la orden de revisión', async () => {
+    user = { ...user, id: 'tech', role: 'tecnico' }
+    db.order.findUnique.mockResolvedValue(order({ status: 'en_revision', assignedTo: 'tech', spareParts: [] }))
+    expect((await post('/orders/order-1/parts/request', { requestId: 'b0f1a3c4-5d6e-4f70-8a91-b2c3d4e5f607', parts: [{ name: 'Módulo', quantity: 1 }] })).status).toBe(200)
+    expect(db.orderSparePart.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ orderId: 'order-1', name: 'Módulo', quantity: 1 }) }))
+    expect(db.order.update).toHaveBeenCalledTimes(1)
+    expect(db.order.update.mock.calls[0][0].data).toMatchObject({ history: { create: { status: 'en_revision', note: 'Repuestos solicitados: Módulo (1)' } } })
+    db.order.findUnique.mockResolvedValue(order({ status: 'recibido', assignedTo: 'tech', spareParts: [] }))
+    expect((await post('/orders/order-1/parts/request', { requestId: 'c1a2b3c4-5d6e-4f70-8a91-b2c3d4e5f608', parts: [{ name: 'Módulo', quantity: 1 }] })).status).toBe(409)
   })
   it('corregir una entrega tras retomar devuelve la orden a espera de repuestos', async () => {
     db.order.findUnique.mockResolvedValue(order({ status: 'en_reparacion', assignedTo: 'tech', spareParts: [{ id: 'part', name: 'Módulo', quantity: 2, handedQty: 2, orderedQty: 0, receivedQty: 0, localQty: 0 }] }))
@@ -275,6 +371,26 @@ describe('API HTTP: contratos y seguridad (persistencia simulada)', () => {
         { date: '2026-11-20', label: '20/11/2026', count: 0 }, { date: '2026-11-21', label: '21/11/2026', count: 0 },
         { date: '2026-11-22', label: '22/11/2026', count: 2 },
       ])
+    } finally { vi.useRealTimers() }
+  })
+  it('el reingreso por garantía no vuelve a sumar el importe en los ingresos', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-23T02:30:00Z'))
+    try {
+      db.order.findMany.mockResolvedValue([
+        // Reingresada por garantía: sigue en el taller, el ingreso quedó en la primera entrega.
+        { id: 'a', price: 30000, deliveredAt: null, history: [{ status: 'entregado', at: new Date('2026-11-20T15:00:00Z') }] },
+        // Reentregada por garantía: la primera entrega fue en octubre, no suma de nuevo.
+        { id: 'b', price: 5000, deliveredAt: new Date('2026-11-22T18:00:00Z'), history: [
+          { status: 'entregado', at: new Date('2026-10-05T15:00:00Z') },
+          { status: 'entregado', at: new Date('2026-11-22T18:00:00Z') },
+        ] },
+        // Entrega normal sin historial: se usa deliveredAt.
+        { id: 'c', price: 1000, deliveredAt: new Date('2026-11-22T18:00:00Z') },
+      ])
+      const { body, status } = await request('/metrics')
+      expect(status).toBe(200)
+      expect(body.income).toEqual({ today: 1000, week: 31000, month: 31000 })
     } finally { vi.useRealTimers() }
   })
   it('rechaza avisos y rechazos de un presupuesto que cambió desde que se abrió la ventana', async () => {

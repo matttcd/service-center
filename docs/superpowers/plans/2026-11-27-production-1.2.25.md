@@ -1,0 +1,13 @@
+# Producción1.2.25
+
+Solicitud explícita: publicar estos cambios y los anteriores de técnico externo. Se incluyeron todos los cambios pendientes del desarrollo actual: catálogo por órdenes vigentes, edición de importe de revisiones diagnosticadas, externo actual en encabezado, llegada y decisión separadas para reenviar sin retiro, entrega directa de repuestos y ajustes de cola.
+
+Preparación completa desde fuentes actuales, reutilizando runtimes y dependencias del paquete1.2.24 pendiente. Se conservaron los cambios locales; sin commits ni publicación en GitHub. Versión nueva1.2.25, entrega1.2.25-8c3ae4404a09; paquete tools/windows-build-MogECK/payload, metadatos release/complete-build.json. Se verificaron10188 archivos y la exclusión de secretos/datos de desarrollo.
+
+Verificación previa:813 pruebas en64 archivos y compilación aprobadas; lint de archivos revisados aprobado. Paquete Windows con Node/PostgreSQL propios:21 pruebas HTTP/SQL, fotos autenticadas y permisos, respaldo cifrado mayor a256MB con restauración completa, restauración de esquemas anteriores, recuperación administrativa, generación de PDF y componente de impresión, HTTPS con certificado verificado. Se agregó --api-only al comprobador para recorrer estas pruebas sin automatizar controles de navegador; la UI se revisó después mediante CUA. Sin impresiones físicas.
+
+Producción anterior1.2.23-c83e21c51d3a. Respaldo previo obligatorio db-1795784993077.dump. La actualización aplicó la migración existente de restricción de entregas directas; sin nuevas migraciones ni dependencias creadas. Comparación de hashes antes/después aprobada:90 órdenes,100 clientes,9 usuarios,563 eventos de historial,39 notas,13 repuestos,10 movimientos,7 solicitudes y17 fotos, además de catálogos/configuración y contador. Caddy y claves protegidas conservados. Servicios Running; HTTP8088, HTTPS local y dominio taller.gringocelulares.com responden1.2.25.
+
+Revisión posterior con Mateo, sin modificar órdenes: activo publicado correcto,90 órdenes consultadas,1282 modelos de celular con frecuencias exactas de órdenes vigentes y métricas coincidentes. CUA confirmó OS0038/Isaac sin fechas en encabezado e historial anterior de Elias intacto; OS0061 ya entregada se dejó intacta; en OS0063 (revisión diagnosticada pendiente) el presupuesto es visible en Editar orden. Se revisó una nueva orden sin guardarla: Samsung muestra A06,A04,A13,A14,A16,A22 en el orden correcto. Formulario cerrado sin guardar.
+
+Evidencia: test-results/update-1.2.25-{tests,build,package-build,package,deploy,production}.log y update-1.2.25-data.verified.json. El verificador posterior no hizo mutaciones de negocio. Desarrollo continúa separado de producción.

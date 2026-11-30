@@ -557,13 +557,13 @@ export default function OrderForm({ open, onClose, onCreated, order, customer, o
             <p className="mt-1 text-right text-xs text-slate-400">{issue.length} / 200</p>
           </div>
 
-          {(isLegacy || diagnosisType === 'visible') && (
+          {(isLegacy || diagnosisType === 'visible' || !!original?.fix?.trim()) && (
             <div className="space-y-4">
-              <div>
+              {(isLegacy || diagnosisType === 'visible') && <div>
                 <div id={fieldId('fix-label')} className={labelCls}>{isLegacy ? 'Trabajo anterior (opcional)' : 'Arreglo a realizar *'}</div>
                 <fieldset disabled={!!order && (!!order.rejectedAt || currentUser.role !== 'admin' && !['recibido', 'devuelto_externo'].includes(order.status) && !(isLegacy && currentUser.role === 'recepcion' && order.status === 'terminado') && !(order.status === 'en_revision' && diagnosisType !== original.diagnosisType))} {...groupProps('fix')}><WorkPicker options={fixOptions} selected={fixes} onChange={setFixes} /></fieldset>
                 {fieldError('fix')}
-              </div>
+              </div>}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label htmlFor={fieldId('price')} className={labelCls}>{isLegacy ? 'Saldo pendiente ($) *' : 'Presupuesto ($) *'}</label>

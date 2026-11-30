@@ -62,6 +62,7 @@ describe('Acciones de la ficha por perfil', () => {
     expect(render('tecnico', 'recibido', { isExternal: true })).not.toContain('Sacar de servicio externo')
   })
   it.each([
+    ['en_revision', {}, 'Necesito repuestos'],
     ['en_reparacion', {}, 'Necesito repuestos'],
     ['terminado', {}, 'Volver a reparación'],
     ['en_revision', { acceptedAt: null }, 'Aceptar trabajo'],

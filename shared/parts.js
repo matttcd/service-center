@@ -29,6 +29,9 @@ export function validPartQuantities(part) {
 export function hasPendingParts(order) {
   return (order?.sparePartsLog || order?.spareParts || []).some(part => !part.archived && partProgress(part).pending > 0)
 }
+export function canManageParts(order) {
+  return !!order && !order.deletedAt && !order.isLegacy && ['recibido', 'en_revision', 'en_reparacion', 'falta_repuestos', 'presupuesto'].includes(order.status)
+}
 
 export function partHasHistory(part) {
   return (part.movements || []).length > 0 || ['orderedQty', 'receivedQty', 'localQty'].some(key => part[key] > 0)
@@ -42,7 +45,7 @@ export function partName(value) {
 export function groupParts(orders) {
   const groups = new Map()
   for (const order of orders) {
-    if (order.deletedAt || ['entregado', 'terminado', 'presupuesto_rechazado', 'en_tercero'].includes(order.status)) continue
+    if (!canManageParts(order)) continue
     for (const part of order.sparePartsLog || order.spareParts || []) {
       if (part.archived || partProgress(part).handed === part.quantity) continue
       const key = JSON.stringify([order.deviceType, order.brand, order.model, part.name].map(repairKey))

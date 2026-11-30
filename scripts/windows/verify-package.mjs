@@ -117,7 +117,7 @@ try {
   assert.equal((await fetch('http://127.0.0.1:8181/api/bootstrap')).status, 401)
   console.log('✓ Control local de mantenimiento y reanudación del servicio.')
   await run(bundledNode, ['--test', 'tests/integration/workflow.mjs'], { ...hostEnv, VERIFY_URL: 'http://127.0.0.1:8181' })
-  await run(bundledNode, ['tests/integration/order-photos.mjs', '--browser', '--large-backup'], { ...hostEnv, VERIFY_URL: 'http://127.0.0.1:8181', VERIFY_RELEASE_DIR: payload })
+  await run(bundledNode, ['tests/integration/order-photos.mjs', ...(!process.argv.includes('--api-only') ? ['--browser'] : []), '--large-backup'], { ...hostEnv, VERIFY_URL: 'http://127.0.0.1:8181', VERIFY_RELEASE_DIR: payload })
   const adminProfile = (await fetch('http://127.0.0.1:8181/api/auth/profiles').then(response => response.json())).profiles.find(profile => profile.role === 'admin')
   const login = await fetch('http://127.0.0.1:8181/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ profileId: adminProfile.id, password: 'Verification-admin-2026' }) }).then((r) => r.json())
   const headers = { Authorization: `Bearer ${login.token}` }
@@ -203,7 +203,7 @@ try {
   await startServer('service_center_verify_ui')
   // Headless shell genera los PDF del servidor; el cliente necesita un navegador con visor PDF.
   const browserTests = ['browser', 'workspace-browser', 'polish-browser', 'technician-browser', 'response-browser', 'mobile-browser', 'workspace-ux-browser', 'intake-browser', 'legacy-order-browser', 'external-return-browser', 'appearance-browser', 'account-print-browser']
-  const selectedTests = process.argv.find(arg => arg.startsWith('--browser-tests='))?.slice('--browser-tests='.length).split(',') || browserTests
+  const selectedTests = process.argv.includes('--api-only') ? [] : process.argv.find(arg => arg.startsWith('--browser-tests='))?.slice('--browser-tests='.length).split(',') || browserTests
   assert.ok(selectedTests.every(test => [...browserTests, 'reception-parts-browser'].includes(test)), 'Prueba de navegador desconocida.')
   for (const test of selectedTests) {
     await run(bundledNode, [`tests/integration/${test}.mjs`], { ...hostEnv, VERIFY_URL: 'http://127.0.0.1:8181', PUPPETEER_EXECUTABLE_PATH: process.env.SC_BROWSER || 'C:/Program Files/Google/Chrome/Application/chrome.exe' })

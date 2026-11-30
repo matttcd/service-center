@@ -190,11 +190,11 @@ export function applyDemoAction(order, action, payload = {}, role = 'tecnico', n
       text = 'Presupuesto rechazado. Equipo pendiente de retiro sin reparar'
     }
   } else if (action === 'requestPart') {
-    require(own && ['en_reparacion', 'falta_repuestos'].includes(order.status), 'Solo el técnico encargado puede solicitar un repuesto durante la reparación.')
+    require(own && ['en_revision', 'en_reparacion', 'falta_repuestos'].includes(order.status), 'Solo el técnico encargado puede solicitar un repuesto durante la revisión o la reparación.')
     require(String(payload.name || '').trim(), 'Escribí qué repuesto necesitás.')
     require(Number.isInteger(Number(payload.quantity)) && Number(payload.quantity) >= 1 && Number(payload.quantity) <= 99, 'Ingresá una cantidad entre 1 y 99.')
     next.parts.push({ id: `part-${now}-${next.parts.length}`, name: payload.name.trim(), quantity: Number(payload.quantity), status: 'necesario' })
-    setStatus('falta_repuestos'); text = `Repuesto solicitado: ${payload.name.trim()}`
+    if (order.status === 'en_reparacion') setStatus('falta_repuestos'); text = `Repuesto solicitado: ${payload.name.trim()}`
   } else if (action === 'partOrdered' || action === 'partArrived') {
     require(counter && order.status === 'falta_repuestos', 'Recepción gestiona el pedido y la llegada de repuestos.')
     const part = next.parts.find((item) => item.id === payload.id)

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { ArrowLeft, Phone, MapPin, KeyRound, IdCard, Grid3X3, Smartphone, Cable } from 'lucide-react'
 import { PatternPreview } from './PatternPad.jsx'
 import { ORDER_STATUS_LABEL, orderStatusTone } from '../utils/helpers.js'
-import { acceptanceDate, isExternalDispatchPending } from '../../shared/order-workspace.js'
+import { acceptanceDate, isExternalDispatchPending, isExternalAway } from '../../shared/order-workspace.js'
 
 const formatDateTime = (value) => value ? new Intl.DateTimeFormat('es-AR', { dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' }).format(new Date(value)) : '—'
 
@@ -16,6 +16,7 @@ export default function OrderSheet({ order, customer, onBack, tools, children, f
   const fact = (label, value, Icon, className) => <div key={label} className={className}><dt>{Icon && <Icon size={14} aria-hidden="true" />}{label}</dt><dd>{value || '—'}</dd></div>
   const event = (at, by) => [at && formatDateTime(at), by].filter(Boolean).join(' · ')
   const accepted = acceptanceDate(order)
+  const externalAssigned = !order.externalReturnAt && (isExternalAway(order) || order.status === 'en_tercero' || order.status === 'recibido' && order.isExternal)
   const priorState = [...(order.history || [])].reverse().find((entry) => entry.status !== 'entregado')
   const completed = !order.rejectedAt && (order.status === 'terminado' || order.status === 'entregado' && priorState?.status === 'terminado') && !priorState?.note?.startsWith('Equipo devuelto por ')
   return <article className={`ws-order ws-sheet ${technical ? 'ws-technical' : ''}`} aria-label={`Orden ${order.orderNumber}`}>
@@ -23,7 +24,7 @@ export default function OrderSheet({ order, customer, onBack, tools, children, f
       {onBack && <button className="ws-icon-button ws-back" onClick={onBack} aria-label="Volver a la cola"><ArrowLeft size={18} /></button>}
       <div className="ws-identity"><h2>{order.brand} {order.model}</h2><p>{order.orderNumber} · {order.deviceType} · {order.isLegacy ? 'Equipo anterior' : order.isSimpleService ? 'Servicio simple' : order.diagnosisType === 'revision' ? 'Para revisión' : 'Reparación definida'}{order.warrantyReturn && ' · Garantía'}</p></div>
       <OrderStatus order={order} />
-      {order.externalTech && <p className="ws-external">Externo: {order.externalTech}{order.externalSentAt && ` · Envío ${formatDateTime(order.externalSentAt)}`}{order.externalReturnAt && ` · Regreso ${formatDateTime(order.externalReturnAt)}`}</p>}
+      {externalAssigned && order.externalTech && <p className="ws-external">Externo: {order.externalTech}</p>}
       {isExternalDispatchPending(order) && <p className="ws-external">Pendiente de asignar técnico externo</p>}
     </header>
     <div className="ws-order-body">
