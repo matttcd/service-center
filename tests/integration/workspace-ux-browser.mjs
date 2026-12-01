@@ -114,7 +114,7 @@ try {
     assert.equal(statusPosts - before, 1)
   }
   await page.$eval('.ws-sheet', node => { node.scrollTop = node.scrollHeight }); await page.evaluate(() => window.scrollTo(0, 100))
-  await transition('Iniciar revisión'); await page.waitForSelector('#queue-mine[aria-selected=true]'); await footer('Registrar diagnóstico')
+  await transition('Iniciar revisión'); assert.equal(new URL(page.url()).pathname, `/ordenes/${order.id}`); await footer('Registrar diagnóstico')
   await page.waitForFunction(() => window.scrollY === 0 && document.querySelector('.ws-sheet').scrollTop === 0)
   await click(page, 'Registrar diagnóstico', '.ws-footer'); await page.waitForSelector('.ws-work-editor textarea')
   await page.click('.ws-work-editor button[aria-label="Elegir otro arreglo"]')
@@ -146,10 +146,14 @@ try {
     await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), dark)
     await page.screenshot({ path: path.join(output, `notas-mensajes-${dark ? 'oscuro' : 'claro'}-390.png`) })
   }
-  await page.keyboard.press('Escape'); await transition('Enviar a recepción'); await page.waitForSelector('.ws-sheet', { hidden: true })
+  await page.keyboard.press('Escape'); await transition('Enviar a recepción')
+  await page.waitForFunction(() => document.querySelector('.ws-footer')?.textContent.includes('Pendiente de presupuesto'))
+  await page.click('[aria-label="Volver a la cola"]'); await page.waitForSelector('#queue-mine'); await page.click('#queue-mine')
   await api(`/orders/${order.id}`, 'PUT', { price: 45000 }); await api(`/orders/${order.id}/notified`, 'POST', { notified: true }); await api(`/orders/${order.id}/confirm`, 'POST', { confirmed: true })
   await open(); await footer('Iniciar reparación'); await transition('Iniciar reparación'); await footer('Finalizar reparación')
-  await click(page, 'Necesito repuestos', '.ws-work'); await page.waitForSelector('[role=dialog] [aria-label="Repuestos necesarios"]'); if (!await page.$('[aria-label="Repuestos necesarios"] [aria-pressed=true]')) await click(page, 'Batería'); await click(page, 'Solicitar repuestos'); await page.waitForSelector('[role=dialog]', { hidden: true }); await page.waitForSelector('.ws-sheet', { hidden: true }); await open()
+  await click(page, 'Necesito repuestos', '.ws-work'); await page.waitForSelector('[role=dialog] [aria-label="Repuestos necesarios"]'); if (!await page.$('[aria-label="Repuestos necesarios"] [aria-pressed=true]')) await click(page, 'Batería'); await click(page, 'Solicitar repuestos'); await page.waitForSelector('[role=dialog]', { hidden: true })
+  assert.equal(new URL(page.url()).pathname, `/ordenes/${order.id}`)
+  await page.waitForFunction(() => document.querySelector('.ws-footer .primary')?.disabled)
   assert.equal(await page.$eval('.ws-footer .primary', node => node.disabled), true)
   const pendingOrder = (await api(`/orders/${order.id}`)).order
   for (const part of pendingOrder.sparePartsLog.filter(part => !part.archived && part.handedQty < part.quantity)) await api(`/orders/${order.id}/parts/${part.id}/movements`, 'POST', { id: randomUUID(), kind: 'entrega', quantity: part.quantity - part.handedQty, recipientId: pendingOrder.assignedTo })
@@ -162,7 +166,9 @@ try {
   failStatus = false
   const before = statusPosts
   await page.$$eval('[role=dialog] button', nodes => { const button = nodes.find(node => node.textContent === 'Confirmar'); button.click(); button.click() })
-  await page.waitForSelector('[role=dialog]', { hidden: true }); await page.waitForSelector('.ws-sheet', { hidden: true })
+  await page.waitForSelector('[role=dialog]', { hidden: true }); await page.waitForFunction(() => !document.querySelector('.ws-footer .primary'))
+  assert.equal(new URL(page.url()).pathname, `/ordenes/${order.id}`)
+  assert.ok(await page.$('.ws-sheet'), 'La ficha móvil sigue mostrando el equipo terminado')
   assert.equal((await api(`/orders/${order.id}`)).order.status, 'terminado'); assert.equal(statusPosts - before, 1)
   assert.deepEqual(errors, []); assert.equal((await api('/auth/profiles')).profiles.length, profilesBefore)
   console.log('✓ Confirmación/cancelación de estados, fallo y reintento sin duplicados, scroll móvil al iniciar y notas agrupadas con altura estable.')

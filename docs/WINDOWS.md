@@ -80,7 +80,7 @@ Abrir **Inicio → Service Center → Desinstalar Service Center** (desde 1.1.2)
 
 ### Instalador preparado en GitHub
 
-El workflow **Verificación** comprueba cada push y pull request. Después de aprobar las pruebas, los pushes a `main` y `codex/integracion-ui` construyen el instalador en Windows y ejecutan las pruebas del paquete. También se puede iniciar desde **Actions → Verificación → Run workflow**. Una ejecución nueva cancela la anterior de la misma referencia para evitar preparar cambios superados.
+El workflow **Verificación** comprueba cada push y pull request. Después de aprobar las pruebas, los pushes a `main` y `codex/integracion-ui` construyen el instalador en Windows y ejecutan las pruebas del paquete. Cuando este workflow esté integrado en la rama predeterminada, también se podrá iniciar desde **Actions → Verificación → Run workflow**. Una ejecución nueva cancela la anterior de la misma referencia para evitar preparar cambios superados.
 
 Descargar el artefacto **ServiceCenter-Windows-COMMIT** de una ejecución verde en [GitHub Actions](https://github.com/matttcd/service-center/actions/workflows/check.yml). Contiene el `.exe`, su `.sha256` y el manifiesto; se conserva durante siete días. Verificar el commit y la versión antes de usarlo. El hash de `Get-FileHash RUTA-AL-INSTALADOR.exe -Algorithm SHA256` debe coincidir con el archivo `.sha256`.
 

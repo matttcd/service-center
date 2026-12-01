@@ -45,14 +45,15 @@ try {
     await api(`/orders/${order.id}`, 'PUT', { price: 45000 })
     await api(`/orders/${order.id}/notified`, 'POST', { notified: true })
     await page.click('#queue-respuesta'); await page.waitForSelector(`[data-order-id="${order.id}"]`); await page.click(`[data-order-id="${order.id}"]`)
-    await click('Registrar respuesta', '.ws-footer'); await page.waitForSelector('[role=dialog] select'); await page.select('[role=dialog] select', response)
+    await click('Registrar respuesta', '.ws-footer'); await page.waitForSelector('[role=dialog] select:has(option[value="reject"])'); await page.select('[role=dialog] select:has(option[value="reject"])', response)
     if (response === 'reject') {
       fail = true
+      await page.waitForSelector('[role=dialog] input[inputmode=decimal]')
       await page.$eval('[role=dialog] input[inputmode=decimal]', input => { input.focus(); input.select() })
       await page.keyboard.type('3500')
       await click('Guardar respuesta', '[role=dialog]')
       await page.waitForFunction(() => document.querySelector('[data-notification=error]')?.textContent.includes('No se guardó'))
-      assert.equal(await page.$eval('[role=dialog] select', node => node.value), 'reject')
+      assert.equal(await page.$eval('[role=dialog] select:has(option[value="reject"])', node => node.value), 'reject')
       assert.equal(await page.$eval('[role=dialog] input[inputmode=decimal]', node => node.value), '3.500')
       assert.equal((await api(`/orders/${order.id}`)).order.status, 'presupuesto')
       fail = false

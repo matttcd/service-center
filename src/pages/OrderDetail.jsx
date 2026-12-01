@@ -112,7 +112,10 @@ export default function OrderDetail({ orderId, embedded = false, technical, onBa
     }
     if (name === 'externos' && registeringReturn && !returnedExternal) { receiveExternal(); return }
     if (name === 'retiros') { setPickup({ early: !order.notified && !order.noContact }); return }
-    if (name === 'reabrir') setTask({ budgetDestination: order.externalReturnAt && !order.assignedTo ? 'externo' : 'taller' })
+    const reopenDestination = order.externalReturnAt && !order.assignedTo ? 'externo' : 'taller'
+    if (['presupuestar', 'precio', 'reabrir', 'respuesta'].includes(name) && draft.task && (draft.task.basePrice !== order.price || draft.task.baseFix !== order.fix)) {
+      patchDraft({ task: name === 'reabrir' ? { budgetDestination: reopenDestination } : undefined })
+    } else if (name === 'reabrir') setTask({ budgetDestination: reopenDestination })
     setWindowName(name)
   }
   const completeTask = async (event) => {

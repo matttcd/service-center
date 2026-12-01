@@ -40,12 +40,16 @@ try {
         assert.equal(await page.$eval('.sc-content h1', node => getComputedStyle(node).fontSize), route === 'metricas' ? '24px' : '18px', `${route}: tamaño del título a ${width}`)
         const heading = await page.$eval('.sc-page-heading', node => {
           const box = node.getBoundingClientRect()
-          return { top: box.top, height: box.height, titleTop: node.querySelector('h1').getBoundingClientRect().top, gap: node.nextElementSibling.getBoundingClientRect().top - box.bottom }
+          return { top: box.top, contentTop: document.querySelector('.sc-content').getBoundingClientRect().top, height: box.height, titleTop: node.querySelector('h1').getBoundingClientRect().top, gap: node.nextElementSibling.getBoundingClientRect().top - box.bottom }
         })
         const key = `${dark}:${width}`
         if (!headings.has(key)) headings.set(key, heading)
         const reference = headings.get(key)
-        if (route !== 'metricas') assert.ok(Math.abs(heading.top - reference.top) <= 1, `${route}: encabezado alineado con Recepción a ${width}`)
+        const mobileWorkshopDetail = route === 'taller' && width <= 700
+        assert.equal(heading.height > 0, !mobileWorkshopDetail, `${route}: la ficha móvil del taller ocupa el encabezado`)
+        const top = heading.top - (width <= 700 ? heading.contentTop : 0)
+        const referenceTop = reference.top - (width <= 700 ? reference.contentTop : 0)
+        if (route !== 'metricas' && !mobileWorkshopDetail) assert.ok(Math.abs(top - referenceTop) <= 1, `${route}: encabezado alineado dentro del contenido a ${width}`)
         if (width >= 1024 && route !== 'metricas') {
           assert.ok(Math.abs(heading.titleTop - reference.titleTop) <= 1, `${route}: título alineado con Recepción a ${width}`)
           assert.ok(Math.abs(heading.height - reference.height) <= 1, `${route}: mismo espacio del encabezado a ${width}: ${JSON.stringify(heading)}`)
